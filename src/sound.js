@@ -45,5 +45,7 @@ export class Sound {
   reload() { this.tone({ f: 500, f2: 700, t: 0.06, type: 'triangle', v: 0.06 }); }
   block() { this.tone({ f: 700, f2: 1400, t: 0.12, type: 'sine', v: 0.1 }); }
   deflect(v = 1) { this.tone({ f: 1800, f2: 600, t: 0.15, type: 'triangle', v: 0.15 * v }); }
+  creak(v = 1) { this.tone({ f: 120, f2: 70, t: 0.5, type: 'sawtooth', v: 0.07 * v }); }
+  snap() { this.tone({ f: 2400, t: 0.12, noise: true, v: 0.25 }); }
   death() { this.tone({ f: 500, f2: 60, t: 0.5, type: 'square', v: 0.1 }); }
 }

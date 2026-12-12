@@ -1,7 +1,8 @@
 // sim.js — the game simulation. Pure data + math: no three.js, no DOM.
 // The same module can later run inside a Cloudflare Durable Object as the authoritative server;
 // clients would then send `cmd` objects and receive snapshots of `world`.
-import { LEVEL, SPAWNS, KILL_Y, LEVEL_INDEX, setLevel, randomOtherLevel } from './level.js';
+import { LEVEL, LEVELS, SPAWNS, KILL_Y, LEVEL_INDEX, setLevel, randomOtherLevel } from './level.js';
+import { createProps, stepProps, propBoxes, rayProps, bulletHitProp, explodeProps, shoveProps } from './props.js';
 import { UPGRADES, OFFER_SIZE, computeStats } from './upgrades.js';
 
 export const TICK = 1 / 60;
@@ -90,6 +91,7 @@ export function createWorld() {
     time: 0, players: new Map(), bullets: [], events: [], nextBullet: 1,
     // round flow: 'playing' -> 'roundOver' (short pause) -> 'picking' (if anyone earned a power) -> next round
     phase: 'playing', phaseT: 0, round: 1, level: LEVEL_INDEX, lastWinner: null,
+    props: createProps(LEVELS[LEVEL_INDEX].props),
   };
 }
 
@@ -175,6 +177,7 @@ function startRound(world) {
   world.level = next;
   world.round++;
   world.bullets = [];
+  world.props = createProps(LEVELS[next].props);
   world.phase = 'playing';
   for (const p of world.players.values()) respawn(world, p);
   world.events.push({ type: 'roundStart', round: world.round, level: next });
@@ -223,6 +226,7 @@ export function step(world, cmds, dt = TICK) {
   for (const p of world.players.values()) {
     if (!p.dead) stepPlayer(world, p, cmds.get(p.id) || {}, dt);
   }
+  stepProps(world, dt);
   stepBullets(world, dt);
   if (world.phase === 'playing' && world.players.size > 1) {
     const alive = [...world.players.values()].filter((p) => !p.dead).length;
@@ -262,7 +266,7 @@ function stepPlayer(world, p, cmd, dt) {
     else if (cmd.jumpPressed && p.airJumps > 0) { p.airJumps--; p.vel[1] = JUMP * 0.9; world.events.push({ type: 'jump', id: p.id, air: true }); }
   }
   p.vel[1] += GRAV * dt;
-  moveAndCollide(p, dt);
+  moveAndCollide(p, dt, LEVEL.concat(propBoxes(world)));
   p.moving = Math.hypot(p.vel[0], p.vel[2]);
 
   if (p.pos[1] < KILL_Y) { kill(world, p, p.id); return; }
@@ -348,12 +352,16 @@ function blockEffects(world, p) {
   if (fl.tactical) { p.ammo = p.stats.mag; p.reloadT = 0; }
   if (fl.empower) p.empowered = true;
   if (fl.teleport) {
-    const dir = forwardOf(p.yaw);
-    const from = playerCenter(p);
-    const hit = raycastLevel(from, dir, 7 + 1);
-    const d = hit ? Math.max(0, hit.t - 0.7 * p.stats.scale) : 7;
+    // 5 standard character widths straight ahead, ignoring anything in the way
     world.events.push({ type: 'teleport', id: p.id, from: [...p.pos] });
-    p.pos = add(p.pos, mul(dir, d));
+    p.pos = add(p.pos, mul(forwardOf(p.yaw), 5 * HALF_W * 2));
+    // if we land inside something, pop up onto it
+    const box = playerBox(p);
+    let top = null;
+    for (const b of LEVEL.concat(propBoxes(world))) {
+      if (box.min[0] < b.max[0] && box.max[0] > b.min[0] && box.min[1] < b.max[1] && box.max[1] > b.min[1] && box.min[2] < b.max[2] && box.max[2] > b.min[2]) top = Math.max(top ?? -Infinity, b.max[1]);
+    }
+    if (top !== null) { p.pos[1] = top; p.vel[1] = Math.max(0, p.vel[1]); }
   }
   for (const o of world.players.values()) {
     if (o.dead || o.id === p.id) continue;
@@ -362,6 +370,7 @@ function blockEffects(world, p) {
     if (fl.shockwave && d < 7) o.vel = add(o.vel, add(mul(norm(off), 14 * fl.shockwave), [0, 7, 0]));
     if (fl.overpower && d < 5) damage(world, o, p.stats.maxHp * 0.15 * fl.overpower, p.id);
   }
+  if (fl.shockwave) shoveProps(world, playerCenter(p), 7, 80 * fl.shockwave);
   if (fl.shockwave || fl.overpower) world.events.push({ type: 'blockwave', id: p.id, pos: playerCenter(p), r: fl.shockwave ? 7 : 5 });
 }
 
@@ -378,14 +387,14 @@ function onBulletHit(world, ownerId) {
   if (fl.taste) o.tasteT = 3;
 }
 
-function moveAndCollide(p, dt) {
+function moveAndCollide(p, dt, solids) {
   const s = p.stats.scale, hw = HALF_W * s, h = HEIGHT * s;
   p.onGround = false;
   for (const axis of [1, 0, 2]) {
     const dv = p.vel[axis] * dt;
     if (!dv) continue;
     p.pos[axis] += dv;
-    for (const b of LEVEL) {
+    for (const b of solids) {
       const min = [p.pos[0] - hw, p.pos[1], p.pos[2] - hw];
       const max = [p.pos[0] + hw, p.pos[1] + h, p.pos[2] + hw];
       if (min[0] >= b.max[0] || max[0] <= b.min[0] || min[1] >= b.max[1] || max[1] <= b.min[1] || min[2] >= b.max[2] || max[2] <= b.min[2]) continue;
@@ -404,6 +413,7 @@ function moveAndCollide(p, dt) {
 
 function explode(world, b, at) {
   world.events.push({ type: 'explosion', pos: at, r: b.explodeRadius, owner: b.owner });
+  explodeProps(world, at, b.explodeRadius, bulletDamage(b));
   for (const t of world.players.values()) {
     if (t.dead || t.id === b.owner || t.blockT > 0) continue;
     const c = playerCenter(t);
@@ -469,7 +479,9 @@ function stepBullets(world, dt) {
         const h = rayBox(b.pos, dir, remaining, bx.min, bx.max);
         if (h && h.t < tP) { tP = h.t; hitP = p; }
       }
-      const hitW = raycastLevel(b.pos, dir, remaining);
+      let hitW = raycastLevel(b.pos, dir, remaining);
+      const hitPr = rayProps(world, b.pos, dir, remaining, rad);
+      if (hitPr && (!hitW || hitPr.t < hitW.t)) hitW = hitPr;
       if (hitP && (!hitW || tP <= hitW.t)) {
         const at = add(b.pos, mul(dir, tP));
         if (hitP.blockT > 0) {
@@ -487,8 +499,12 @@ function stepBullets(world, dt) {
         alive = false;
       } else if (hitW) {
         const at = add(b.pos, mul(dir, hitW.t));
+        if (hitW.prop) bulletHitProp(world, hitW, bulletDamage(b), dir);
         if (b.explodeRadius) explode(world, b, at);
-        if (b.bounces > 0) {
+        if (hitW.part === 'pin') {
+          world.events.push({ type: 'impact', pos: at, n: [0, 1, 0], kind: b.kind });
+          alive = false;
+        } else if (b.bounces > 0) {
           b.bounces--;
           b.bounced++;
           const vn = dot(b.vel, hitW.n);

@@ -20,6 +20,7 @@ F / M / B toggle dummy shooting / moving / blocking, K self-destruct (to test th
 ## Rules
 
 - A round ends when only one player is left standing. The next round starts on a random different level (5 levels in `src/level.js`).
+- Levels have physics props: columns that tip over when shot or blasted (crushing anyone underneath), and wrecking balls held by a 10 HP pin that swing through the level once the pin is shot.
 - Every 2 rounds you lose, you're offered 5 random powers and pick one. Powers stack.
 - Bullets have gravity and arc, so aim above far targets.
 - Semi-auto: one shot per click, 3 shots, then an automatic reload. Machine Gun is the only way to hold-to-fire.
@@ -37,7 +38,8 @@ The full list with every stat line is in `src/upgrades.js`. Each card is data (`
 | File | What it does |
 |---|---|
 | `src/sim.js` | The whole game simulation: movement, collision, bullets, damage, death, upgrades. No three.js and no DOM. |
-| `src/level.js` | Level boxes and spawn points (data only). |
+| `src/level.js` | Level boxes, spawn points and props (data only). |
+| `src/props.js` | Tipping columns and wrecking balls (runs inside the sim). |
 | `src/upgrades.js` | Power list and stat math. |
 | `src/bot.js` | Training dummy. Produces the same input command a human sends. |
 | `src/render.js` | three.js scene, characters, effects. Reads sim state, never writes it. |

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { LEVEL, LEVELS, LEVEL_INDEX } from './level.js';
 import { lookDir, rightOf, raycastLevel, bulletScale } from './sim.js';
+import { ballPos, columnSegments } from './props.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -91,8 +92,89 @@ export class Renderer {
       m.castShadow = m.receiveShadow = true;
       g.add(m);
     }
+    this.clearProps();
     this.scene.background.set(level.sky);
     this.scene.fog.color.set(level.sky);
+  }
+
+  clearProps() {
+    for (const m of (this.propMeshes || new Map()).values()) this.scene.remove(m.root);
+    this.propMeshes = new Map();
+    this.propRound = null;
+  }
+
+  makeProp(p) {
+    const root = new THREE.Group();
+    this.scene.add(root);
+    if (p.type === 'column') {
+      const stone = tileMaterial('#f1ecff', p.w, p.h, false, true);
+      const trim = new THREE.MeshLambertMaterial({ color: '#b9a8e8' });
+      const body = new THREE.Group();
+      body.add(box(p.w * 0.85, p.h - 0.4, p.w * 0.85, stone, 0, 0, 0));
+      body.add(box(p.w, 0.2, p.w, trim, 0, -p.h / 2 + 0.1, 0));
+      body.add(box(p.w, 0.2, p.w, trim, 0, p.h / 2 - 0.1, 0));
+      for (const y of [-p.h / 4, 0, p.h / 4]) body.add(box(p.w * 0.9, 0.08, p.w * 0.9, trim, 0, y, 0));
+      body.traverse((o) => (o.receiveShadow = true));
+      root.add(body);
+      return { root, body };
+    }
+    const metal = new THREE.MeshLambertMaterial({ color: '#4a4a66' });
+    const ballM = new THREE.Mesh(new THREE.SphereGeometry(p.r, 18, 14), new THREE.MeshLambertMaterial({ color: '#3a3a52' }));
+    ballM.castShadow = true;
+    // a few stripes so you can see it spin
+    const band = new THREE.Mesh(new THREE.TorusGeometry(p.r * 1.0, 0.07, 6, 24), new THREE.MeshLambertMaterial({ color: '#ffd447' }));
+    ballM.add(band);
+    root.add(ballM);
+    const links = [];
+    const n = Math.max(6, Math.round(p.len / 0.5));
+    for (let i = 0; i < n; i++) {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.06), metal);
+      l.castShadow = true;
+      root.add(l);
+      links.push(l);
+    }
+    const pinMat = new THREE.MeshLambertMaterial({ map: stripeTexture() });
+    const pin = box(0.6, 0.6, 0.6, pinMat);
+    root.add(pin);
+    const ropeMat = new THREE.MeshLambertMaterial({ color: '#c8a26b' });
+    const ropeA = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1, 5), ropeMat);
+    const ropeB = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1, 5), ropeMat);
+    root.add(ropeA, ropeB);
+    return { root, ball: ballM, links, pin, ropeA, ropeB };
+  }
+
+  syncProps(world) {
+    if (this.propRound !== world.round) { this.clearProps(); this.propRound = world.round; }
+    for (const p of world.props) {
+      let m = this.propMeshes.get(p.id);
+      if (!m) { m = this.makeProp(p); this.propMeshes.set(p.id, m); }
+      if (p.type === 'column') {
+        const segs = columnSegments(p);
+        const a = segs[0], b = segs[segs.length - 1];
+        m.body.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+        const axis = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+        m.body.quaternion.setFromUnitVectors(UP, axis);
+        if (!p.falling && !p.down) m.body.rotateX(p.wob);
+      } else {
+        const c = ballPos(p);
+        m.ball.position.set(...c);
+        m.ball.rotation.set(0, 0, 0);
+        m.ball.lookAt(p.anchor[0], p.anchor[1], p.anchor[2]);
+        const n = m.links.length;
+        m.links.forEach((l, i) => {
+          const t = (i + 0.5) / n;
+          l.position.set(p.anchor[0] + (c[0] - p.anchor[0]) * t, p.anchor[1] + (c[1] - p.anchor[1]) * t, p.anchor[2] + (c[2] - p.anchor[2]) * t);
+          l.quaternion.setFromUnitVectors(UP, new THREE.Vector3(c[0] - p.anchor[0], c[1] - p.anchor[1], c[2] - p.anchor[2]).normalize());
+          l.rotateY(i % 2 ? Math.PI / 2 : 0);
+        });
+        m.pin.visible = m.ropeA.visible = m.ropeB.visible = p.held;
+        if (p.held) {
+          m.pin.position.set(...p.pin);
+          between(m.ropeA, p.pin, c);
+          between(m.ropeB, p.pin, [p.pin[0], p.anchor[1] + 0.1, p.pin[2]]);
+        }
+      }
+    }
   }
 
   ensureChar(p) {
@@ -143,6 +225,7 @@ export class Renderer {
       c.armL.visible = !fp;
     }
 
+    this.syncProps(world);
     this.syncBullets(world);
     this.updateFx(dt);
   }
@@ -214,6 +297,16 @@ export class Renderer {
       this.burst([e.from[0], e.from[1] + 1, e.from[2]], '#4cc9f0', 16, 6, 0.16);
     } else if (e.type === 'blockwave') {
       this.wave(e.pos, e.r);
+    } else if (e.type === 'columnLand') {
+      this.burst(e.pos, '#f1ecff', 18, 7, 0.22);
+      this.burst(e.pos, '#bfb3a0', 10, 4, 0.3);
+    } else if (e.type === 'pinHit') {
+      this.burst(e.pos, '#ff5d73', 5, 3, 0.1);
+    } else if (e.type === 'pinBreak') {
+      this.burst(e.pos, '#ff5d73', 14, 7, 0.14);
+      this.burst(e.pos, '#ffffff', 10, 6, 0.12);
+    } else if (e.type === 'ballHit') {
+      this.burst(e.pos, '#ffd447', 14, 8, 0.16);
     } else if (e.type === 'deflect') {
       this.burst(e.pos, '#bff3ff', 12, 7, 0.12);
     } else if (e.type === 'spawn') {
@@ -309,6 +402,32 @@ export class Renderer {
 
 // ---------- characters ----------
 const CUBE = new THREE.BoxGeometry(1, 1, 1);
+const UP = new THREE.Vector3(0, 1, 0);
+
+// Stretch a unit-height cylinder between two points.
+function between(mesh, a, b) {
+  const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const l = d.length() || 0.001;
+  mesh.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  mesh.scale.set(1, l, 1);
+  mesh.quaternion.setFromUnitVectors(UP, d.normalize());
+}
+
+let stripeTex;
+function stripeTexture() {
+  if (stripeTex) return stripeTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 32, 32);
+  g.fillStyle = '#ff3b55';
+  for (let i = -32; i < 64; i += 12) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 6, 0); g.lineTo(i - 26, 32); g.lineTo(i - 32, 32); g.fill(); }
+  stripeTex = new THREE.CanvasTexture(c);
+  stripeTex.colorSpace = THREE.SRGBColorSpace;
+  stripeTex.magFilter = THREE.NearestFilter;
+  return stripeTex;
+}
 const BULLET_GEO = new THREE.SphereGeometry(0.12, 10, 8);
 const KIND_COLOR = { plain: '#fff7c2', grow: '#ffd447', bouncy: '#3ec5ff', explosive: '#ff7a2f', parasite: '#8be04e' };
 const BULLET_MATS = Object.fromEntries(Object.entries(KIND_COLOR).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: c })]));

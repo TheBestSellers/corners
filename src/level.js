@@ -14,6 +14,23 @@ const WALL = { top: '#fff1d6', side: '#ff9f6b' };
 
 const B = (c, s, look) => ({ c, s, ...look });
 const crate = (x, y, z) => B([x, y + 0.6, z], [1.2, 1.2, 1.2], CRATE);
+// physics props (see props.js)
+const col = (x, y, z, h = 4) => ({ type: 'column', pos: [x, y, z], w: 1, h });
+// wrecking ball: hangs from `anchor`, its lowest point at height `low`, held aside at `start` radians
+const ball = (anchor, low, axis = 'x', start = 1.1) => ({ type: 'ball', anchor, len: anchor[1] - low, axis, start, r: 1 });
+const BEAM = { top: '#6b6b8a', side: '#4a4a66' };
+
+// The gantry beam a wrecking ball hangs from, reaching out over its pin.
+function beamFor(b) {
+  const ax = b.axis === 'z' ? 2 : 0;
+  const reach = Math.sin(b.start) * b.len + Math.sign(b.start) * (b.r + 0.4);
+  const c = [...b.anchor];
+  c[1] += 0.3;
+  c[ax] += reach / 2;
+  const s = [0.5, 0.5, 0.5];
+  s[ax] = Math.abs(reach) + 1;
+  return B(c, s, BEAM);
+}
 
 const LEVELS_RAW = [
   {
@@ -37,6 +54,7 @@ const LEVELS_RAW = [
       B([4.5, 0.6, -21], [4, 1.2, 4], STONE),
       crate(-3.5, 0, 6.5), crate(3.5, 0, 6.5), crate(-2.5, 0, -13), crate(2.5, 0, -13), crate(3, 0, -0.5),
     ],
+    props: [col(-3, 0, 0), col(3, 0, -6.5), col(-4, 0, -15), ball([0, 9, -11.2], 1.4, 'x', 1.1)],
   },
   {
     name: 'Twin Towers', sky: '#ffb99a',
@@ -55,6 +73,7 @@ const LEVELS_RAW = [
       B([0, 1, 0], [1.4, 2, 1.4], STONE),
       crate(-2.5, 2, 10), crate(2.5, 2, 10), crate(-2.5, 2, -10), crate(2.5, 2, -10),
     ],
+    props: [col(-1.6, 0, 3), col(1.6, 0, -4.5), col(-2.8, 2, 13.5, 3.5), col(2.8, 2, -13.5, 3.5), ball([0, 9, -2.5], 1.4, 'x', -1.1)],
   },
   {
     name: 'Stepping Stones', sky: '#a8f0d8',
@@ -70,6 +89,7 @@ const LEVELS_RAW = [
       out.push(crate(-3, 0, 17), crate(3, 0, -17));
       return out;
     })(),
+    props: [col(-4, 0, 16), col(4, 0, -16), ball([0, 10, 0], 3.2, 'x', 1.1)],
   },
   {
     name: 'Bounce Box', sky: '#c9b8ff',
@@ -87,6 +107,7 @@ const LEVELS_RAW = [
       crate(-10, 0, 6.5), crate(10, 0, -6.5),
       B([0, 3.2, 0], [3, 0.4, 3], SUN),
     ],
+    props: [col(-8, 0, 12), col(8, 0, -12), col(-3, 0, -4), col(3, 0, 4), ball([0, 9, 8], 1.4, 'x', 1.1), ball([0, 9, -8], 1.4, 'x', -1.1)],
   },
   {
     name: 'Ring Around', sky: '#ffe39a',
@@ -103,6 +124,7 @@ const LEVELS_RAW = [
       out.push(crate(-1.8, 0, 12.5), crate(1.8, 0, -12.5));
       return out;
     })(),
+    props: [col(7.8, 0.8, 7.8), col(-7.8, 0.8, -7.8), col(7.8, 0.8, -7.8, 3), col(-7.8, 0.8, 7.8, 3), ball([0, 10, 0], 3.4, 'z', 1.1)],
   },
 ];
 
@@ -112,7 +134,11 @@ const withBounds = (b, i) => ({
   max: [b.c[0] + b.s[0] / 2, b.c[1] + b.s[1] / 2, b.c[2] + b.s[2] / 2],
 });
 
-export const LEVELS = LEVELS_RAW.map((l) => ({ ...l, boxes: l.boxes.map(withBounds) }));
+export const LEVELS = LEVELS_RAW.map((l) => {
+  const props = l.props || [];
+  const beams = props.filter((p) => p.type === 'ball').map(beamFor);
+  return { ...l, props, boxes: l.boxes.concat(beams).map(withBounds) };
+});
 
 export let LEVEL_INDEX = 0;
 export let LEVEL = LEVELS[0].boxes;

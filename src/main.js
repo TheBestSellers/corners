@@ -166,6 +166,11 @@ function handleEvent(e) {
       break;
     case 'teleport': if (e.id === ME) sound.jump(); break;
     case 'blockwave': sound.boom(0.5); break;
+    case 'columnTip': sound.creak(near(e.pos)); break;
+    case 'columnLand': sound.boom(near(e.pos) * 0.8); break;
+    case 'pinHit': if (e.id !== undefined) sound.hit(); break;
+    case 'pinBreak': sound.snap(); toast('Pin snapped! Wrecking ball incoming'); break;
+    case 'ballHit': sound.boom(near(e.pos) * 0.6); break;
     case 'explosion': sound.boom(near(e.pos)); break;
     case 'bounce': sound.bounce(near(e.pos)); break;
     case 'jump': if (e.id === ME) sound.jump(); break;
