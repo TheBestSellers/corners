@@ -70,8 +70,8 @@ addEventListener('mousemove', (e) => {
   const me = world.players.get(ME);
   if (flyingBullet(me)) {
     // flying your bullets: the mouse steers them and the camera chases the newest one
-    steerAcc[0] -= e.movementX * SENS * 2.2;
-    steerAcc[1] -= e.movementY * SENS * 2.2;
+    steerAcc[0] -= e.movementX * SENS * 0.6;
+    steerAcc[1] -= e.movementY * SENS * 0.6;
     return;
   }
   view.yaw -= e.movementX * SENS;

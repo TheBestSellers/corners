@@ -13,6 +13,7 @@ const JUMP = 11;
 const HALF_W = 0.45;
 export const HEIGHT = 1.6;
 const BULLET_R = 0.16;
+const REMOTE_TURN = 1.6; // Remote bullets turn at most ~90 degrees per second
 
 // ---------- small vector helpers ----------
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -299,13 +300,18 @@ function stepPlayer(world, p, cmd, dt) {
 
   // Remote: while fire is held, mouse movement steers every one of your bullets in flight
   if (st.remote && cmd.fire && cmd.steer && (cmd.steer[0] || cmd.steer[1])) {
+    // gentle banking: cap how fast a bullet can turn (radians per second)
+    const maxTurn = REMOTE_TURN * dt;
+    const mag = Math.hypot(cmd.steer[0], cmd.steer[1]);
+    const k = mag > maxTurn ? maxTurn / mag : 1;
+    const sy = cmd.steer[0] * k, sp2 = cmd.steer[1] * k;
     for (const b of world.bullets) {
       if (b.owner !== p.id || !b.remote) continue;
       const sp = len(b.vel);
       let yaw = Math.atan2(-b.vel[0], -b.vel[2]);
       let pitch = Math.asin(Math.max(-1, Math.min(1, b.vel[1] / (sp || 1))));
-      yaw += cmd.steer[0];
-      pitch = Math.max(-1.4, Math.min(1.4, pitch + cmd.steer[1]));
+      yaw += sy;
+      pitch = Math.max(-1.4, Math.min(1.4, pitch + sp2));
       b.vel = mul(lookDir(yaw, pitch), sp);
     }
   }
