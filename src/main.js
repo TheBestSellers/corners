@@ -1,0 +1,281 @@
+// main.js — client glue: input, fixed-step loop, HUD, sound.
+// Today the sim runs locally. For multiplayer, `localStep` becomes "send cmd to the room,
+// apply snapshots from the server" and nothing else in the client needs to change shape.
+import { Renderer } from './render.js';
+import { createWorld, addPlayer, step, chooseUpgrade, kill, TICK, lookDir, muzzlePos, raycastLevel, rayBox, playerBox, eyePos, vec, rightOf } from './sim.js';
+import { createBotBrain, botCommand } from './bot.js';
+import { UPGRADES, UPGRADE_BY_ID } from './upgrades.js';
+import { Sound } from './sound.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('game');
+const R = new Renderer(canvas);
+const sound = new Sound();
+
+const world = createWorld();
+const ME = 'you', DUMMY = 'dummy';
+addPlayer(world, ME, { name: 'You', color: '#ff5d73', spawn: 0 });
+addPlayer(world, DUMMY, { name: 'Dummy', color: '#4f8cff', bot: true, spawn: 1 });
+const brain = createBotBrain([0, 0, -17]);
+const botOpts = { move: true, shoot: true };
+
+// ---------- input ----------
+const keys = new Set();
+const view = { yaw: 0, pitch: 0 };
+let mouseDown = false, jumpQueued = false, locked = false, started = false;
+const SENS = 0.0024;
+
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (e.code === 'Space') { jumpQueued = true; e.preventDefault(); }
+  if (e.code === 'KeyV') R.firstPerson = !R.firstPerson;
+  if (e.code === 'KeyF') { botOpts.shoot = !botOpts.shoot; toast(`Dummy shooting ${botOpts.shoot ? 'on' : 'off'}`); }
+  if (e.code === 'KeyM') { botOpts.move = !botOpts.move; toast(`Dummy moving ${botOpts.move ? 'on' : 'off'}`); }
+  if (e.code === 'KeyK') { const me = world.players.get(ME); if (!me.dead) kill(world, me, ME); }
+  if (e.code === 'KeyH') $('help').classList.toggle('hide');
+  const me = world.players.get(ME);
+  if (me.awaitingUpgrade && /^Digit[1-4]$/.test(e.code)) pick(UPGRADES[+e.code.slice(5) - 1].id);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('mousedown', (e) => { if (e.button === 0 && locked) mouseDown = true; });
+addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; });
+addEventListener('blur', () => { keys.clear(); mouseDown = false; });
+addEventListener('mousemove', (e) => {
+  if (!locked) return;
+  view.yaw -= e.movementX * SENS;
+  view.pitch = Math.max(-1.4, Math.min(1.4, view.pitch - e.movementY * SENS));
+});
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === canvas;
+  updateOverlay();
+});
+
+function lock() {
+  sound.unlock();
+  started = true;
+  try {
+    const r = canvas.requestPointerLock();
+    if (r && r.catch) r.catch(() => {});
+  } catch {}
+  updateOverlay();
+}
+$('start').addEventListener('click', lock);
+canvas.addEventListener('click', () => { if (!locked && !world.players.get(ME).awaitingUpgrade) lock(); });
+
+// Aim: whatever is under the crosshair, then fire from the gun toward that point.
+function aimDir(me) {
+  const o = R.camera.position.toArray();
+  const d = lookDir(view.yaw, view.pitch);
+  let t = 200;
+  const w = raycastLevel(o, d, t);
+  if (w) t = w.t;
+  for (const p of world.players.values()) {
+    if (p.id === ME || p.dead) continue;
+    const b = playerBox(p);
+    const h = rayBox(o, d, t, b.min, b.max);
+    if (h) t = h.t;
+  }
+  const target = vec.add(o, vec.mul(d, t));
+  const m = muzzlePos({ ...me, yaw: view.yaw, pitch: view.pitch });
+  const dir = vec.sub(target, m);
+  // if the target is basically inside the gun, just shoot straight
+  return vec.len(dir) < 1.5 ? d : vec.norm(dir);
+}
+
+function localCommand(me) {
+  const k = (c) => (keys.has(c) ? 1 : 0);
+  const cmd = {
+    mz: k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown'),
+    mx: k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft'),
+    jump: jumpQueued || keys.has('Space'),
+    fire: mouseDown && locked,
+    reload: keys.has('KeyR'),
+    yaw: view.yaw,
+    pitch: view.pitch,
+  };
+  if (cmd.fire) cmd.aim = aimDir(me);
+  jumpQueued = false;
+  return cmd;
+}
+
+function pick(id) {
+  if (chooseUpgrade(world, ME, id)) {
+    const me = world.players.get(ME);
+    view.yaw = me.yaw;
+    view.pitch = 0;
+    $('death').classList.add('hide');
+    lock();
+  }
+}
+
+// ---------- loop ----------
+let acc = 0, last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  acc += dt;
+  const me = world.players.get(ME);
+  const dummy = world.players.get(DUMMY);
+  while (acc >= TICK) {
+    acc -= TICK;
+    const cmds = new Map();
+    if (!me.dead) cmds.set(ME, localCommand(me));
+    cmds.set(DUMMY, botCommand(world, dummy, brain, me, botOpts, TICK));
+    step(world, cmds, TICK);
+    for (const e of world.events) handleEvent(e);
+    world.events.length = 0;
+  }
+  R.update(world, ME, view, dt);
+  R.updateCamera(world, me, view);
+  R.render();
+  drawHud(me, dummy, dt);
+  requestAnimationFrame(frame);
+}
+
+function handleEvent(e) {
+  R.onEvent(e, world);
+  const near = (pos) => {
+    const me = world.players.get(ME);
+    return pos ? Math.max(0.15, 1 - vec.len(vec.sub(pos, me.pos)) / 40) : 1;
+  };
+  switch (e.type) {
+    case 'shot': sound.shot(e.id === ME ? 1 : near(e.pos) * 0.7); break;
+    case 'hit':
+      if (!e.poison) {
+        if (e.by === ME) { sound.hit(); hitmarker(); }
+        if (e.id === ME) { sound.hurt(); hurtFlash(); }
+      }
+      if (e.by === ME || e.id === ME) damageNumber(e);
+      break;
+    case 'explosion': sound.boom(near(e.pos)); break;
+    case 'bounce': sound.bounce(near(e.pos)); break;
+    case 'jump': if (e.id === ME) sound.jump(); break;
+    case 'reload': if (e.id === ME) sound.reload(); break;
+    case 'death':
+      sound.death();
+      if (e.id === ME) onMyDeath(e);
+      else toast(e.by === ME ? 'Dummy splatted! It picks a power and comes back.' : 'Dummy fell off');
+      break;
+    case 'upgrade':
+      if (e.id === DUMMY) toast(`Dummy took ${UPGRADE_BY_ID[e.upgrade].name}`);
+      break;
+  }
+}
+
+// ---------- HUD ----------
+function onMyDeath(e) {
+  mouseDown = false;
+  document.exitPointerLock?.();
+  const me = world.players.get(ME);
+  const how = e.by === ME ? (me.pos[1] < -10 ? 'You fell off the world.' : 'You splatted yourself.') : 'The dummy got you.';
+  $('death-why').textContent = how;
+  $('cards').innerHTML = UPGRADES.map((u, i) => {
+    const n = me.upgrades[u.id] || 0;
+    return `<button class="card" data-id="${u.id}" style="--c:${u.color}">
+      <span class="key">${i + 1}</span>
+      <svg viewBox="0 0 24 24"><path d="${u.icon}"/></svg>
+      <b>${u.name}</b><span>${u.desc}</span>
+      <em>${n ? `You have ${n} · next is stack ${n + 1}` : 'New'}</em>
+    </button>`;
+  }).join('');
+  $('death').classList.remove('hide');
+}
+$('cards').addEventListener('click', (e) => {
+  const b = e.target.closest('.card');
+  if (b) pick(b.dataset.id);
+});
+
+function updateOverlay() {
+  const me = world.players.get(ME);
+  $('start').classList.toggle('hide', locked || me.awaitingUpgrade);
+  $('start-title').textContent = started ? 'Paused' : 'Corners';
+  $('start-btn').textContent = started ? 'Click to resume' : 'Click to play';
+}
+
+const hud = { hp: $('hp-fill'), hpText: $('hp-text'), ammo: $('ammo'), score: $('score'), ups: $('ups'), tag: $('tag'), tagFill: $('tag-fill'), tagUps: $('tag-ups'), reload: $('reload'), mode: $('mode') };
+let lastUps = '', lastTagUps = '';
+function drawHud(me, dummy, dt) {
+  const st = me.stats;
+  hud.hp.style.width = `${(Math.max(0, me.hp) / st.maxHp) * 100}%`;
+  hud.hp.classList.toggle('poison', me.dots.length > 0);
+  hud.hpText.textContent = `${Math.ceil(Math.max(0, me.hp))} / ${st.maxHp}`;
+  hud.ammo.textContent = me.reloadT > 0 ? 'Reloading' : `${me.ammo} / ${st.mag}`;
+  hud.reload.style.width = me.reloadT > 0 ? `${(1 - me.reloadT / st.reload) * 100}%` : '0%';
+  hud.score.textContent = `You ${me.kills}  ·  Dummy ${dummy.kills}`;
+  hud.mode.textContent = R.firstPerson ? 'First person (V)' : 'Third person (V)';
+  const ups = upChips(me);
+  if (ups !== lastUps) { hud.ups.innerHTML = ups; lastUps = ups; }
+
+  // dummy tag
+  if (dummy.dead) hud.tag.style.display = 'none';
+  else {
+    const s = dummy.stats.scale;
+    const p = R.project([dummy.pos[0], dummy.pos[1] + 2.25 * s, dummy.pos[2]]);
+    hud.tag.style.display = p.behind ? 'none' : 'block';
+    hud.tag.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
+    hud.tagFill.style.width = `${(dummy.hp / dummy.stats.maxHp) * 100}%`;
+    hud.tagFill.classList.toggle('poison', dummy.dots.length > 0);
+    const tu = upChips(dummy);
+    if (tu !== lastTagUps) { hud.tagUps.innerHTML = tu; lastTagUps = tu; }
+  }
+
+  // floating numbers
+  nums = nums.filter((n) => {
+    n.t -= dt;
+    n.pos[1] += dt * 1.2;
+    const p = R.project(n.pos);
+    if (n.t <= 0 || p.behind) { n.el.remove(); return n.t > 0; }
+    n.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%) scale(${0.8 + n.t * 0.4})`;
+    n.el.style.opacity = Math.min(1, n.t * 2);
+    return true;
+  });
+}
+
+function upChips(p) {
+  return UPGRADES.filter((u) => p.upgrades[u.id]).map((u) =>
+    `<span class="chip" style="--c:${u.color}" title="${u.name}"><svg viewBox="0 0 24 24"><path d="${u.icon}"/></svg>${p.upgrades[u.id] > 1 ? `×${p.upgrades[u.id]}` : ''}</span>`).join('');
+}
+
+let nums = [];
+let poisonAcc = new Map();
+function damageNumber(e) {
+  // poison ticks every frame; batch them into one number every ~0.5s
+  if (e.poison) {
+    const a = (poisonAcc.get(e.id) || 0) + e.amount;
+    if (a < 3) { poisonAcc.set(e.id, a); return; }
+    poisonAcc.set(e.id, 0);
+    e = { ...e, amount: a };
+  }
+  const el = document.createElement('div');
+  el.className = 'num' + (e.poison ? ' poison' : '') + (e.id === ME ? ' me' : '');
+  el.textContent = Math.round(e.amount);
+  $('nums').appendChild(el);
+  nums.push({ el, t: 0.9, pos: [e.pos[0] + (Math.random() - 0.5) * 0.4, e.pos[1] + 0.3, e.pos[2]] });
+}
+
+function hitmarker() {
+  const h = $('cross');
+  h.classList.remove('hit');
+  void h.offsetWidth;
+  h.classList.add('hit');
+}
+function hurtFlash() {
+  const h = $('hurt');
+  h.classList.remove('on');
+  void h.offsetWidth;
+  h.classList.add('on');
+}
+let toastT;
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove('on'), 2200);
+}
+
+// test hook for automated checks
+window.__corners = { world, view, pick, R };
+updateOverlay();
+requestAnimationFrame(frame);
