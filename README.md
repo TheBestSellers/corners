@@ -26,9 +26,13 @@ F / M / B toggle dummy shooting / moving / blocking, K self-destruct (to test th
 - Semi-auto: one shot per click, 3 shots, then an automatic reload. Machine Gun is the only way to hold-to-fire.
 - Block (right-click or Q): a short shield. Any bullet that hits it is thrown back on an arc that lands on the shooter. Blocking also ignores explosions.
 
+## Level editor
+
+Open it from the start screen. Top, front, side and 3D views; place platforms, crates, columns, breakable walls, wrecking balls and both spawns; select, drag, rotate (R), copy (Ctrl+D), delete, undo/redo, and edit exact values in the side panel. Levels save to your browser, can be copied/pasted as JSON, and play-tested instantly. Saved levels join the random rotation unless you turn that off. The editor writes the same raw format as `src/level.js`, so a level can be pasted into the code to make it built-in.
+
 ## Powers
 
-31 powers, with stats modelled on Rounds cards as a starting point. Base stats also follow Rounds:
+32 powers, with stats modelled on Rounds cards as a starting point. Base stats also follow Rounds:
 100 HP, 55 damage, 3 ammo, 2 s reload, 0.3 s between shots, 4 s block cooldown.
 
 The full list with every stat line is in `src/upgrades.js`. Each card is data (`mods`), so tuning is a one-line change.
@@ -45,6 +49,8 @@ The full list with every stat line is in `src/upgrades.js`. Each card is data (`
 | `src/render.js` | three.js scene, characters, effects. Reads sim state, never writes it. |
 | `src/main.js` | Input, fixed 60 Hz loop, HUD. |
 | `src/sound.js` | Synthesized sound effects. |
+| `src/editor.js` | Level editor. |
+| `vendor/OrbitControls.js` | three.js orbit/pan camera controls (MIT). |
 | `vendor/three.module.min.js` | three.js r170 (MIT). |
 | `vendor/cannon-es.js` | cannon-es 0.20 physics (MIT). |
 

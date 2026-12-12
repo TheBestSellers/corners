@@ -35,7 +35,7 @@ function beamFor(b) {
   return B(c, s, BEAM);
 }
 
-const LEVELS_RAW = [
+export const LEVELS_RAW = [
   {
     name: 'Sky Islands', sky: '#8fd8ff',
     spawns: [{ pos: [0, 0, 10], yaw: 0 }, { pos: [0, 0, -18], yaw: Math.PI }],
@@ -141,13 +141,42 @@ const withBounds = (b, i) => ({
   max: [b.c[0] + b.s[0] / 2, b.c[1] + b.s[1] / 2, b.c[2] + b.s[2] / 2],
 });
 
-export const LEVELS = LEVELS_RAW.map((l) => {
-  const crates = l.boxes.filter((b) => b.type === 'crate');
-  const props = (l.props || []).concat(crates);
-  const beams = props.filter((p) => p.type === 'ball').map(beamFor);
-  const boxes = l.boxes.filter((b) => b.type !== 'crate').concat(beams);
-  return { ...l, props, walls: l.walls || [], boxes: boxes.map(withBounds) };
-});
+// Turn a raw level (as written above, or saved by the editor) into what the game uses.
+export function normalizeRaw(l) {
+  const crates = (l.boxes || []).filter((b) => b.type === 'crate');
+  return {
+    name: l.name || 'Untitled', sky: l.sky || '#8fd8ff',
+    spawns: l.spawns.map((s) => ({ pos: [...s.pos], yaw: s.yaw || 0 })),
+    boxes: (l.boxes || []).filter((b) => b.type !== 'crate').map((b) => ({ c: [...b.c], s: [...b.s], top: b.top, side: b.side, ...(b.crate ? { crate: true } : {}) })),
+    props: (l.props || []).concat(crates).map((p) => JSON.parse(JSON.stringify(p))),
+    walls: (l.walls || []).map((w) => ({ c: [...w.c], s: [...w.s], color: w.color })),
+  };
+}
+export { beamFor };
+
+function prepare(raw) {
+  const l = normalizeRaw(raw);
+  const beams = l.props.filter((p) => p.type === 'ball').map(beamFor);
+  return { ...l, boxes: l.boxes.concat(beams).map(withBounds) };
+}
+
+export const LEVELS = LEVELS_RAW.map(prepare);
+export const BUILTIN_COUNT = LEVELS.length;
+const levelKeys = new Map();
+
+// Add (or replace, by key) a custom level. Returns its index in LEVELS.
+export function registerLevel(key, raw) {
+  const lvl = { ...prepare(raw), key };
+  if (levelKeys.has(key)) { LEVELS[levelKeys.get(key)] = lvl; return levelKeys.get(key); }
+  LEVELS.push(lvl);
+  levelKeys.set(key, LEVELS.length - 1);
+  return LEVELS.length - 1;
+}
+// Keep a level out of the random rotation (e.g. the editor's test slot).
+export function setInRotation(key, on) {
+  const i = levelKeys.get(key);
+  if (i !== undefined) LEVELS[i].noRotation = !on;
+}
 
 export let LEVEL_INDEX = 0;
 export let LEVEL = LEVELS[0].boxes;
@@ -161,7 +190,6 @@ export function setLevel(i) {
 }
 
 export function randomOtherLevel(current) {
-  let i = current;
-  while (i === current && LEVELS.length > 1) i = Math.floor(Math.random() * LEVELS.length);
-  return i;
+  const pool = LEVELS.map((l, i) => i).filter((i) => i !== current && !LEVELS[i].noRotation);
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : current;
 }

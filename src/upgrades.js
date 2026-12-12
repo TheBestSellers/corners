@@ -33,6 +33,9 @@ export const UPGRADES = [
   { id: 'seeker', name: 'Target Bounce', color: '#f15bb5', icon: 'M12 4 A8 8 0 1 0 12.01 4 Z M12 9 A3 3 0 1 0 12.01 9 Z',
     desc: 'Bullets lock on to the nearest enemy after bouncing.', mods: { seek: 1, bounces: 1, dmg: -0.2, reload: 0.25 },
     lines: [['Homing after bounce', 1], ['+1 Bounce', 1], ['-20% Damage', 0], ['+0.25s Reload time', 0]] },
+  { id: 'remote', name: 'Remote', color: '#00f5d4', icon: 'M4 18 L10 12 L14 15 L20 6 M16 6 H20 V10',
+    desc: 'Hold fire to steer your bullets with the mouse, like a tiny flight sim.', mods: { remote: 1, speed: -0.4, reload: 0.25 },
+    lines: [['Steer bullets while holding fire', 1], ['-40% Bullet speed', 0], ['+0.25s Reload time', 0]] },
   { id: 'mayhem', name: 'Mayhem', color: '#00bbf9', icon: 'M2 16 L6 6 L10 16 L14 6 L18 16 L22 6',
     desc: 'Lots of bounces.', mods: { bounces: 5, dmg: -0.15, reload: 0.5 },
     lines: [['+5 Bounces', 1], ['-15% Damage', 0], ['+0.5s Reload time', 0]] },
@@ -163,6 +166,7 @@ export function computeStats(up = {}) {
     blockCooldown: Math.max(0.5, (BASE.blockCooldown + blockAdd) * blockMul),
     lifeSteal, scale,
     auto: f('auto') > 0,
+    remote: f('remote') > 0,
     explodeRadius: f('explosive') ? 3 + 0.75 * (f('explosive') - 1) : 0,
     explodeFrac: f('explosive') ? 0.6 : 0, // explosion deals this fraction of bullet damage
     growDmg: 1.0 * f('grow'), // +100% damage per second of flight = +10% per 0.1 s

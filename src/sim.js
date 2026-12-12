@@ -171,8 +171,12 @@ function endRound(world) {
   world.events.push({ type: 'roundEnd', winner: world.lastWinner, earned, round: world.round });
 }
 
-function startRound(world) {
-  const next = randomOtherLevel(world.level);
+export function startRoundOn(world, idx) {
+  startRound(world, idx);
+}
+
+function startRound(world, forced) {
+  const next = forced ?? randomOtherLevel(world.level);
   setLevel(next);
   world.level = next;
   world.round++;
@@ -290,6 +294,19 @@ function stepPlayer(world, p, cmd, dt) {
     blockEffects(world, p);
   }
 
+  // Remote: while fire is held, mouse movement steers every one of your bullets in flight
+  if (st.remote && cmd.fire && cmd.steer && (cmd.steer[0] || cmd.steer[1])) {
+    for (const b of world.bullets) {
+      if (b.owner !== p.id || !b.remote) continue;
+      const sp = len(b.vel);
+      let yaw = Math.atan2(-b.vel[0], -b.vel[2]);
+      let pitch = Math.asin(Math.max(-1, Math.min(1, b.vel[1] / (sp || 1))));
+      yaw += cmd.steer[0];
+      pitch = Math.max(-1.4, Math.min(1.4, pitch + cmd.steer[1]));
+      b.vel = mul(lookDir(yaw, pitch), sp);
+    }
+  }
+
   // weapon: semi-auto (one shot per click) unless you have Machine Gun
   p.fireT -= dt;
   p.fireBuf = cmd.firePressed ? 0.2 : Math.max(0, p.fireBuf - dt);
@@ -329,7 +346,7 @@ function spawnBullet(world, p, pos, dir, empowered = false) {
   const speed = st.bulletSpeed * (empowered ? 1.5 : 1);
   world.bullets.push({
     id: world.nextBullet++, owner: p.id, pos: [...pos], vel: mul(dir, speed), age: 0, life: 4,
-    speed, gravity: st.bulletGravity, size: st.bulletSize * (empowered ? 1.5 : 1),
+    speed, gravity: st.bulletGravity * (st.remote ? 0.25 : 1), remote: st.remote, size: st.bulletSize * (empowered ? 1.5 : 1),
     bounces: st.bounces, bounced: 0, dmg: st.bulletDmg * (empowered ? 2 : 1),
     growDmg: st.growDmg, growSize: st.growSize, trickster: st.trickster, seek: st.seek,
     explodeRadius: st.explodeRadius, explodeFrac: st.explodeFrac, dotTime: st.dotTime,

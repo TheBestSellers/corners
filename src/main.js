@@ -2,8 +2,9 @@
 // Today the sim runs locally. For multiplayer, `localStep` becomes "send cmd to the room,
 // apply snapshots from the server" and nothing else in the client needs to change shape.
 import { Renderer } from './render.js';
-import { LEVELS, SPAWNS } from './level.js';
-import { createWorld, addPlayer, step, chooseUpgrade, kill, TICK, LOSSES_PER_POWER, lookDir, muzzlePos, raycastLevel, rayBox, playerBox, eyePos, vec, rightOf } from './sim.js';
+import { LEVELS, SPAWNS, registerLevel, setInRotation } from './level.js';
+import { Editor, loadSaved } from './editor.js';
+import { createWorld, addPlayer, step, chooseUpgrade, kill, startRoundOn, TICK, LOSSES_PER_POWER, lookDir, muzzlePos, raycastLevel, rayBox, playerBox, eyePos, vec, rightOf } from './sim.js';
 import { createBotBrain, botCommand } from './bot.js';
 import { UPGRADES, UPGRADE_BY_ID } from './upgrades.js';
 import { Sound } from './sound.js';
@@ -13,6 +14,11 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const R = new Renderer(canvas);
 const sound = new Sound();
+
+// your saved editor levels join the random rotation unless you turned that off
+try {
+  if (localStorage.getItem('corners.rotation') !== 'off') for (const l of loadSaved()) registerLevel(`custom:${l.id}`, l);
+} catch {}
 
 const world = createWorld();
 const ME = 'you', DUMMY = 'dummy';
@@ -27,8 +33,9 @@ const view = { yaw: 0, pitch: 0 };
 let mouseDown = false, jumpQueued = false, fireQueued = false, blockQueued = false, locked = false, started = false;
 const SENS = 0.0024;
 
+let editorOpen = false;
 addEventListener('keydown', (e) => {
-  if (e.repeat) return;
+  if (e.repeat || editorOpen) return;
   keys.add(e.code);
   if (e.code === 'Space') { jumpQueued = true; e.preventDefault(); }
   if (e.code === 'KeyV') R.firstPerson = !R.firstPerson;
@@ -43,15 +50,23 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('mousedown', (e) => {
-  if (!locked) return;
+  if (!locked || editorOpen) return;
   if (e.button === 0) { mouseDown = true; fireQueued = true; }
   if (e.button === 2) blockQueued = true;
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; });
 addEventListener('blur', () => { keys.clear(); mouseDown = false; });
+const steerAcc = [0, 0];
 addEventListener('mousemove', (e) => {
   if (!locked) return;
+  const me = world.players.get(ME);
+  if (mouseDown && me.stats.remote && !me.dead) {
+    // flying your bullets: the mouse steers them and the camera holds still
+    steerAcc[0] -= e.movementX * SENS * 1.4;
+    steerAcc[1] -= e.movementY * SENS * 1.4;
+    return;
+  }
   view.yaw -= e.movementX * SENS;
   view.pitch = Math.max(-1.4, Math.min(1.4, view.pitch - e.movementY * SENS));
 });
@@ -69,7 +84,36 @@ function lock() {
   } catch {}
   updateOverlay();
 }
-$('start').addEventListener('click', lock);
+$('start').addEventListener('click', (e) => { if (!e.target.closest('#editor-btn')) lock(); });
+
+// ---------- level editor ----------
+let editor = null;
+function openEditor() {
+  editorOpen = true;
+  mouseDown = false;
+  keys.clear();
+  document.exitPointerLock?.();
+  document.body.classList.add('editing');
+  if (!editor) editor = new Editor({ onPlay: playTest, onExit: closeEditor });
+  editor.show();
+}
+function closeEditor() {
+  editor?.hide();
+  editorOpen = false;
+  document.body.classList.remove('editing');
+  last = performance.now();
+  updateOverlay();
+}
+function playTest(raw) {
+  const idx = registerLevel('test', raw);
+  setInRotation('test', false);
+  startRoundOn(world, idx);
+  for (const e of world.events) handleEvent(e);
+  world.events.length = 0;
+  closeEditor();
+  banner('Testing your level', raw.name, 2);
+}
+$('editor-btn').addEventListener('click', (e) => { e.stopPropagation(); openEditor(); });
 canvas.addEventListener('click', () => { if (!locked && !world.players.get(ME).awaitingUpgrade) lock(); });
 
 // Aim: whatever is under the crosshair, then fire from the gun toward that point.
@@ -109,6 +153,7 @@ function localCommand(me) {
     pitch: view.pitch,
   };
   if (cmd.fire || cmd.firePressed) cmd.aim = aimDir(me);
+  if (cmd.fire && me.stats.remote) { cmd.steer = [steerAcc[0], steerAcc[1]]; steerAcc[0] = steerAcc[1] = 0; }
   jumpQueued = fireQueued = blockQueued = false;
   return cmd;
 }
@@ -126,6 +171,7 @@ function pick(id) {
 // ---------- loop ----------
 let acc = 0, last = performance.now();
 function frame(now) {
+  if (editorOpen) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   acc += dt;
@@ -250,7 +296,7 @@ $('cards').addEventListener('click', (e) => {
 
 function updateOverlay() {
   const me = world.players.get(ME);
-  $('start').classList.toggle('hide', locked || me.awaitingUpgrade);
+  $('start').classList.toggle('hide', locked || me.awaitingUpgrade || editorOpen);
   $('start-title').textContent = started ? 'Paused' : 'Corners';
   $('start-btn').textContent = started ? 'Click to resume' : 'Click to play';
 }

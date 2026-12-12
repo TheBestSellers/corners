@@ -236,6 +236,8 @@ export function stepProps(world, dt) {
         const it = e.body.userData && e.body.userData.item;
         if (!it || !it.mass) return;
         const speed = Math.abs(e.contact.getImpactVelocityAlongNormal());
+        // broken wall pieces are sharp: bumping into them hurts
+        if (it.type === 'frag' && speed > 1) P.pending.push({ kind: 'shard', id: pl.id });
         if (speed > 4) P.pending.push({ kind: 'crush', id: pl.id, item: it, speed, vel: A(e.body.velocity) });
       });
     }
@@ -252,6 +254,13 @@ export function stepProps(world, dt) {
   // things that happened during the step
   for (const ev of P.pending.splice(0)) {
     if (ev.kind === 'wallHit') damageWall(world, ev.wall, ev.amount, ev.at, ev.dir);
+    else if (ev.kind === 'shard') {
+      const pl = world.players.get(ev.id);
+      if (!pl || pl.dead || (pl.shardCd || 0) > world.time) continue;
+      pl.shardCd = world.time + 0.4;
+      world.events.push({ type: 'crush', id: pl.id, pos: playerCenter(pl) });
+      if (pl.blockT <= 0) damage(world, pl, 8, null, { pos: playerCenter(pl) });
+    }
     else if (ev.kind === 'crush') {
       const pl = world.players.get(ev.id);
       const key = ev.id;

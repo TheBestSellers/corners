@@ -441,7 +441,7 @@ function copyBody(mesh, body) {
 
 // Wall texture with cracks: 0 = clean bricks, 1 = cracked, 2 = badly cracked.
 const crackCache = new Map();
-function crackTexture(color, lvl) {
+export function crackTexture(color, lvl) {
   const key = color + lvl;
   if (crackCache.has(key)) return crackCache.get(key);
   const c = document.createElement('canvas');
@@ -473,7 +473,7 @@ function crackTexture(color, lvl) {
 }
 
 let stripeTex;
-function stripeTexture() {
+export function stripeTexture() {
   if (stripeTex) return stripeTex;
   const c = document.createElement('canvas');
   c.width = c.height = 32;
@@ -491,14 +491,14 @@ const BULLET_GEO = new THREE.SphereGeometry(0.12, 10, 8);
 const KIND_COLOR = { plain: '#fff7c2', grow: '#ffd447', bouncy: '#3ec5ff', explosive: '#ff7a2f', parasite: '#8be04e' };
 const BULLET_MATS = Object.fromEntries(Object.entries(KIND_COLOR).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: c })]));
 
-function box(w, h, d, mat, x = 0, y = 0, z = 0) {
+export function box(w, h, d, mat, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
   m.castShadow = true;
   return m;
 }
 
-function makeCharacter(color) {
+export function makeCharacter(color) {
   const main = new THREE.MeshLambertMaterial({ color });
   const dark = new THREE.MeshLambertMaterial({ color: shade(color, -0.3) });
   const stick = new THREE.MeshLambertMaterial({ color: '#1d1b3a' });
@@ -571,7 +571,7 @@ function makeGun() {
 
 // ---------- textures ----------
 const texCache = new Map();
-function tileMaterial(color, w, h, crate, side = false) {
+export function tileMaterial(color, w, h, crate, side = false) {
   const key = color + crate + side;
   let tex = texCache.get(key);
   if (!tex) {
@@ -610,7 +610,7 @@ function tileMaterial(color, w, h, crate, side = false) {
   return new THREE.MeshLambertMaterial({ map: t });
 }
 
-function shade(hex, amt) {
+export function shade(hex, amt) {
   const c = new THREE.Color(hex);
   const hsl = {};
   c.getHSL(hsl);

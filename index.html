@@ -80,6 +80,42 @@ h1,b,.big{font-family:'Lilita One',Nunito,sans-serif;font-weight:400;letter-spac
 .card em{font-style:normal;font-weight:800;font-size:12px;color:#6b6794}
 .card .key{position:absolute;top:8px;left:10px;font:800 12px Nunito;background:var(--ink);color:#fff;border-radius:5px;padding:0 6px}
 #touch-note{display:none}
+.row-btns{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.btn.alt{background:#5cc8ff;box-shadow:0 6px 0 #2f86b8}
+body.editing #game,body.editing .panel,body.editing #cross,body.editing #tag,body.editing #nums,body.editing #banner{display:none!important}
+#editor{position:fixed;inset:0;display:grid;grid-template-columns:200px minmax(0,1fr) 250px;grid-template-rows:auto minmax(0,1fr);background:#1d1b3a;color:#fff;font:600 14px/1.4 Nunito,sans-serif;z-index:20}
+#editor button,#editor select,#editor input{font:700 14px Nunito,sans-serif;border-radius:9px;border:0;min-height:34px}
+#editor button{background:#34315e;color:#fff;padding:6px 10px;cursor:pointer}
+#editor button:hover{background:#45417a}#editor button.on{background:#ffd447;color:#1d1b3a}
+#editor button.go{background:#5fd35f;color:#1d1b3a}#editor button:disabled{opacity:.4}
+#editor button:focus-visible,#editor input:focus-visible,#editor select:focus-visible{outline:2px solid #ffd447;outline-offset:2px}
+#ed-top{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;background:#15132c}
+#ed-top .grow{flex:1}#ed-name{width:170px;padding:0 10px;background:#fff;color:#1d1b3a}
+#ed-top select{background:#fff;color:#1d1b3a;padding:0 6px}
+#ed-top .sky,#ed-top .chk{display:flex;align-items:center;gap:6px}
+#ed-sky{width:40px;padding:0;background:none}
+#ed-left,#ed-inspector{padding:10px;overflow:auto;background:#24214a}
+#ed-left h3,#ed-inspector h3{margin:8px 0 6px;font:400 18px 'Lilita One',sans-serif;color:#ffd447}
+#ed-palette,#ed-tools{display:grid;gap:5px}
+#ed-palette button,#ed-tools button{text-align:left;display:flex;gap:8px;align-items:center}
+.k{display:inline-block;min-width:20px;text-align:center;background:rgba(255,255,255,.18);border-radius:5px;font-size:12px}
+.row-mini{display:flex;gap:5px;margin-top:6px;flex-wrap:wrap}.row-mini button{flex:1}
+.muted{color:#b9b4e0;font-size:13px}.help{margin-top:12px}
+#ed-main{position:relative;min-height:0}
+#editor-canvas{width:100%;height:100%;display:block}
+#ed-views{position:absolute;top:10px;left:10px;display:flex;gap:4px;z-index:2}
+#ed-depth-box{position:absolute;top:10px;right:10px;display:flex;gap:8px;align-items:center;background:rgba(29,27,58,.85);padding:6px 10px;border-radius:10px;z-index:2}
+#ed-cursor,#ed-count{position:absolute;bottom:10px;background:rgba(29,27,58,.8);padding:4px 10px;border-radius:8px;font-size:13px}
+#ed-cursor{left:10px}#ed-count{right:10px}
+#ed-toast{position:absolute;top:56px;left:50%;transform:translateX(-50%);background:#ffd447;color:#1d1b3a;padding:6px 14px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none}
+#ed-toast.on{opacity:1}
+#ed-inspector label{display:block;margin:6px 0;font-size:12px;color:#b9b4e0}
+#ed-inspector input,#ed-inspector select{display:block;width:100%;background:#fff;color:#1d1b3a;padding:0 8px;margin-top:2px;font-size:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#ed-json{position:absolute;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:5}
+#ed-json .box{background:#24214a;padding:16px;border-radius:14px;width:min(640px,92vw)}
+#ed-json textarea{width:100%;height:260px;font:13px ui-monospace,monospace;border-radius:8px;padding:8px}
+@media(max-width:900px){#editor{grid-template-columns:150px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}#ed-inspector{grid-column:1/-1;max-height:30vh}}
 @media(pointer:coarse){#touch-note{display:block;color:var(--sun)}}
 </style>
 </head>
@@ -125,7 +161,7 @@ h1,b,.big{font-family:'Lilita One',Nunito,sans-serif;font-weight:400;letter-spac
     <span><kbd>K</kbd></span><span>Self-destruct to test powers</span>
     <span><kbd>H</kbd></span><span>Show controls in game</span>
   </div>
-  <button id="start-btn" class="btn">Click to play</button>
+  <div class="row-btns"><button id="start-btn" class="btn">Click to play</button><button id="editor-btn" class="btn alt">Level editor</button></div>
   <p id="touch-note">Needs a keyboard and mouse for now.</p>
 </div>
 
@@ -134,6 +170,37 @@ h1,b,.big{font-family:'Lilita One',Nunito,sans-serif;font-weight:400;letter-spac
   <p id="death-why">The dummy got you.</p>
   <p>Pick one to take into the next round. Powers stack.</p>
   <div id="cards"></div>
+</div>
+
+<div id="editor" class="hide">
+  <header id="ed-top">
+    <input id="ed-name" aria-label="Level name" maxlength="40">
+    <label class="sky">Sky <input id="ed-sky" type="color"></label>
+    <select id="ed-open" aria-label="Open a level"></select>
+    <button id="ed-new">New</button><button id="ed-save">Save</button><button id="ed-delete">Delete</button>
+    <button id="ed-export">Copy JSON</button><button id="ed-import">Paste JSON</button>
+    <label class="chk"><input id="ed-rotation" type="checkbox"> My levels in rotation</label>
+    <span class="grow"></span>
+    <button id="ed-play" class="go">Play test</button><button id="ed-exit">Back to game</button>
+  </header>
+  <aside id="ed-left">
+    <h3>Place</h3><div id="ed-palette"></div>
+    <h3>Tool</h3>
+    <div id="ed-tools"><button data-tool="place"><span class="k">B</span>Place</button><button data-tool="select"><span class="k">Q</span>Select / move</button><button data-tool="erase"><span class="k">E</span>Erase</button></div>
+    <div class="row-mini"><button id="ed-undo" title="Ctrl+Z">Undo</button><button id="ed-redo" title="Ctrl+Y">Redo</button></div>
+    <div class="row-mini"><button id="ed-rotate" title="R">Rotate</button><button id="ed-dup" title="Ctrl+D">Copy</button><button id="ed-del" title="Delete">Delete</button></div>
+    <p class="muted help">Right-drag to orbit (3D) or pan (flat views). Middle-drag pans, wheel zooms. Drag a selected thing to move it; hold Shift in 3D to move it up and down. Arrows and PgUp/PgDn nudge.</p>
+  </aside>
+  <main id="ed-main">
+    <div id="ed-views"><button data-view="3d">3D</button><button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button></div>
+    <div id="ed-depth-box" class="hide"><span id="ed-depth-label">Depth</span><input id="ed-depth" type="range" min="-30" max="30" step="0.5" value="0"><b id="ed-depth-val">0</b></div>
+    <canvas id="editor-canvas"></canvas>
+    <div id="ed-cursor"></div>
+    <div id="ed-count"></div>
+    <div id="ed-toast"></div>
+  </main>
+  <aside id="ed-inspector"></aside>
+  <div id="ed-json" class="hide"><div class="box"><h3 id="ed-json-title">Level JSON</h3><textarea id="ed-json-text" spellcheck="false"></textarea><div class="row-mini"><button id="ed-json-copy">Copy</button><button id="ed-json-load" class="go">Load level</button><button id="ed-json-close">Close</button></div></div></div>
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
