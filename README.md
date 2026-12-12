@@ -26,21 +26,10 @@ F / M / B toggle dummy shooting / moving / blocking, K self-destruct (to test th
 
 ## Powers
 
-| Power | Effect per stack |
-|---|---|
-| Bouncy Bullets | +2 ricochets off floors and walls |
-| Explosive Bullets | Bullets burst on impact |
-| Parasite | 30% life steal and poison for 3 s |
-| Large | +30% size and +75% max health |
-| Grow | Slower shots with floatier arcs that swell up in flight: +10% damage per 0.1 s airborne, +250% size per second |
-| Machine Gun | Hold to fire, much faster, +7 ammo, less damage per bullet |
-| Buckshot | +2 pellets in a spread, less damage per pellet |
-| Homing | Bullets curve toward the nearest enemy |
-| Heavy Rounds | +60% damage, bigger bullets, slower and droppier |
-| Fast Bullets | 50% faster with a flatter arc |
-| Quick Hands | 40% faster reload |
-| Extra Jump | +1 mid-air jump |
-| Deflector | Block recharges 40% faster and lasts longer |
+31 powers, with stats modelled on Rounds cards as a starting point. Base stats also follow Rounds:
+100 HP, 55 damage, 3 ammo, 2 s reload, 0.3 s between shots, 4 s block cooldown.
+
+The full list with every stat line is in `src/upgrades.js`. Each card is data (`mods`), so tuning is a one-line change.
 
 ## Layout
 

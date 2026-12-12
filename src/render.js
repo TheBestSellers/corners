@@ -192,6 +192,14 @@ export class Renderer {
     } else if (e.type === 'death') {
       const p = world.players.get(e.id);
       this.shatter(e.pos, e.vel, p ? p.color : '#fff', p ? p.stats.scale : 1);
+    } else if (e.type === 'dotHit') {
+      const c = this.chars.get(e.id);
+      if (c) c.flash = 0.6;
+      this.burst(e.pos, '#8be04e', 6, 4, 0.12);
+    } else if (e.type === 'teleport') {
+      this.burst([e.from[0], e.from[1] + 1, e.from[2]], '#4cc9f0', 16, 6, 0.16);
+    } else if (e.type === 'blockwave') {
+      this.wave(e.pos, e.r);
     } else if (e.type === 'deflect') {
       this.burst(e.pos, '#bff3ff', 12, 7, 0.12);
     } else if (e.type === 'spawn') {
@@ -230,6 +238,16 @@ export class Renderer {
     });
     this.burst(pos, '#ff7a2f', 16, 9, 0.22);
     this.burst(pos, '#4a4a4a', 8, 4, 0.28);
+  }
+
+  wave(pos, r) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), new THREE.MeshBasicMaterial({ color: '#48cae4', transparent: true, depthWrite: false }));
+    m.position.set(...pos);
+    this.addFx(m, 0.35, (f) => {
+      const k = 1 - f.life / f.max;
+      m.scale.setScalar(0.5 + k * r);
+      m.material.opacity = 0.5 * (1 - k);
+    });
   }
 
   burst(pos, color, n, speed, size) {

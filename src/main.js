@@ -158,6 +158,12 @@ function handleEvent(e) {
       }
       if (e.by === ME || e.id === ME) damageNumber(e);
       break;
+    case 'dotHit':
+      if (e.by === ME) { sound.hit(); hitmarker(); }
+      if (e.id === ME) { sound.hurt(); hurtFlash(); }
+      break;
+    case 'teleport': if (e.id === ME) sound.jump(); break;
+    case 'blockwave': sound.boom(0.5); break;
     case 'explosion': sound.boom(near(e.pos)); break;
     case 'bounce': sound.bounce(near(e.pos)); break;
     case 'jump': if (e.id === ME) sound.jump(); break;
@@ -188,6 +194,7 @@ function onMyDeath(e) {
       <span class="key">${i + 1}</span>
       <svg viewBox="0 0 24 24"><path d="${u.icon}"/></svg>
       <b>${u.name}</b><span>${u.desc}</span>
+      <ul>${u.lines.map(([t, good]) => `<li class="${good ? 'up' : 'down'}">${t}</li>`).join('')}</ul>
       <em>${n ? `You have ${n} · next is stack ${n + 1}` : 'New'}</em>
     </button>`;
   }).join('');

@@ -6,7 +6,6 @@ import { UPGRADES, OFFER_SIZE, computeStats } from './upgrades.js';
 
 export const TICK = 1 / 60;
 const GRAV = -28;
-const MOVE = 7.5;
 const JUMP = 11;
 const HALF_W = 0.45;
 export const HEIGHT = 1.6;
@@ -94,7 +93,7 @@ export function addPlayer(world, id, { name, color, bot = false, spawn = 0 }) {
     pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, pitch: 0,
     onGround: false, airJumps: 0, upgrades: {}, stats: computeStats({}),
     hp: 100, ammo: 3, fireT: 0, fireBuf: 0, reloadT: 0,
-    blockT: 0, blockCd: 0,
+    blockT: 0, blockCd: 0, empowered: false, tasteT: 0,
     dead: false, awaitingUpgrade: false, offer: [], botPickT: 0,
     dots: [], kills: 0, deaths: 0, moving: 0,
   };
@@ -115,6 +114,8 @@ function respawn(world, p) {
   p.reloadT = 0;
   p.blockT = 0;
   p.blockCd = 0;
+  p.empowered = false;
+  p.tasteT = 0;
   p.dead = false;
   p.awaitingUpgrade = false;
   p.offer = [];
@@ -142,6 +143,12 @@ export function chooseUpgrade(world, id, upId) {
 
 export function damage(world, target, amount, srcId, { poison = false, pos = null } = {}) {
   if (target.dead || amount <= 0) return;
+  if (!poison && target.stats.flags.decay) {
+    // Decay: take the hit as damage over 4 seconds instead
+    target.dots.push({ src: srcId, dps: amount / 4, t: 4 });
+    world.events.push({ type: 'dotHit', id: target.id, by: srcId, pos: pos || playerCenter(target) });
+    return;
+  }
   target.hp -= amount;
   world.events.push({ type: 'hit', id: target.id, by: srcId, amount, pos: pos || playerCenter(target), poison });
   const src = world.players.get(srcId);
@@ -191,9 +198,19 @@ function stepPlayer(world, p, cmd, dt) {
   const wl = Math.hypot(wish[0], wish[2]);
   if (wl > 1) wish = mul(wish, 1 / wl);
   const k = Math.min(1, (p.onGround ? 14 : 3) * dt);
-  p.vel[0] += (wish[0] * MOVE - p.vel[0]) * k;
-  p.vel[2] += (wish[2] * MOVE - p.vel[2]) * k;
-  if (p.onGround) p.airJumps = st.airJumps;
+  let move = st.move;
+  p.tasteT = Math.max(0, p.tasteT - dt);
+  if (p.tasteT > 0) move *= 1.5;
+  if (st.flags.chase && wl > 0.1) {
+    const foe = nearestEnemy(world, p);
+    if (foe) {
+      const to = norm([foe.pos[0] - p.pos[0], 0, foe.pos[2] - p.pos[2]]);
+      if (dot(norm(wish), to) > 0.5) move *= 1 + 0.6 * st.flags.chase;
+    }
+  }
+  p.vel[0] += (wish[0] * move - p.vel[0]) * k;
+  p.vel[2] += (wish[2] * move - p.vel[2]) * k;
+  if (p.onGround) p.airJumps = st.airJumps || 0;
   if (cmd.jump) {
     if (p.onGround) { p.vel[1] = JUMP; p.onGround = false; world.events.push({ type: 'jump', id: p.id }); }
     else if (cmd.jumpPressed && p.airJumps > 0) { p.airJumps--; p.vel[1] = JUMP * 0.9; world.events.push({ type: 'jump', id: p.id, air: true }); }
@@ -220,6 +237,7 @@ function stepPlayer(world, p, cmd, dt) {
     p.blockT = st.blockTime;
     p.blockCd = st.blockCooldown;
     world.events.push({ type: 'block', id: p.id });
+    blockEffects(world, p);
   }
 
   // weapon: semi-auto (one shot per click) unless you have Machine Gun
@@ -239,30 +257,79 @@ function stepPlayer(world, p, cmd, dt) {
     p.ammo--;
     const aim = cmd.aim ? norm(cmd.aim) : lookDir(p.yaw, p.pitch);
     const pos = muzzlePos(p);
+    const emp = p.empowered;
+    p.empowered = false;
+    const rr = rightOf(p.yaw);
     for (let i = 0; i < st.pellets; i++) {
       let dir = aim;
-      if (st.pellets > 1) {
-        const rr = rightOf(p.yaw);
-        const off = (i - (st.pellets - 1) / 2) * st.spread;
-        dir = norm(add(add(aim, mul(rr, off)), [0, (Math.random() - 0.5) * st.spread, 0]));
+      if (st.spread) {
+        const fan = st.pellets > 1 ? (i - (st.pellets - 1) / 2) * st.spread : 0;
+        const j = () => (Math.random() - 0.5) * st.spread;
+        dir = norm(add(add(aim, mul(rr, fan + j())), [0, j(), 0]));
       }
-      spawnBullet(world, p, pos, dir);
+      spawnBullet(world, p, pos, dir, emp);
     }
     world.events.push({ type: 'shot', id: p.id, pos });
     if (p.ammo === 0) { p.reloadT = st.reload; world.events.push({ type: 'reload', id: p.id }); }
   }
 }
 
-function spawnBullet(world, p, pos, dir) {
+function spawnBullet(world, p, pos, dir, empowered = false) {
   const st = p.stats;
+  const speed = st.bulletSpeed * (empowered ? 1.5 : 1);
   world.bullets.push({
-    id: world.nextBullet++, owner: p.id, pos: [...pos], vel: mul(dir, st.bulletSpeed), age: 0, life: 4,
-    speed: st.bulletSpeed, gravity: st.bulletGravity, size: st.bulletSize,
-    bounces: st.bounces, dmg: st.bulletDmg, growDmg: st.growDmg, growSize: st.growSize, homing: st.homing,
-    explodeRadius: st.explodeRadius, explodeDmg: st.explodeDmg,
-    poisonDps: st.poisonDps, poisonTime: st.poisonTime,
-    kind: st.explodeRadius ? 'explosive' : st.poisonDps ? 'parasite' : st.growDmg ? 'grow' : st.bounces ? 'bouncy' : 'plain',
+    id: world.nextBullet++, owner: p.id, pos: [...pos], vel: mul(dir, speed), age: 0, life: 4,
+    speed, gravity: st.bulletGravity, size: st.bulletSize * (empowered ? 1.5 : 1),
+    bounces: st.bounces, bounced: 0, dmg: st.bulletDmg * (empowered ? 2 : 1),
+    growDmg: st.growDmg, growSize: st.growSize, trickster: st.trickster, seek: st.seek,
+    explodeRadius: st.explodeRadius, explodeFrac: st.explodeFrac, dotTime: st.dotTime,
+    kind: st.explodeRadius ? 'explosive' : st.dotTime ? 'parasite' : st.growDmg ? 'grow' : st.bounces ? 'bouncy' : 'plain',
   });
+}
+
+function nearestEnemy(world, p, maxD = Infinity) {
+  let best = null, bd = maxD;
+  for (const o of world.players.values()) {
+    if (o.dead || o.id === p.id) continue;
+    const d = len(sub(o.pos, p.pos));
+    if (d < bd) { bd = d; best = o; }
+  }
+  return best;
+}
+
+function blockEffects(world, p) {
+  const fl = p.stats.flags;
+  if (fl.tactical) { p.ammo = p.stats.mag; p.reloadT = 0; }
+  if (fl.empower) p.empowered = true;
+  if (fl.teleport) {
+    const dir = forwardOf(p.yaw);
+    const from = playerCenter(p);
+    const hit = raycastLevel(from, dir, 7 + 1);
+    const d = hit ? Math.max(0, hit.t - 0.7 * p.stats.scale) : 7;
+    world.events.push({ type: 'teleport', id: p.id, from: [...p.pos] });
+    p.pos = add(p.pos, mul(dir, d));
+  }
+  for (const o of world.players.values()) {
+    if (o.dead || o.id === p.id) continue;
+    const off = sub(playerCenter(o), playerCenter(p));
+    const d = len(off);
+    if (fl.shockwave && d < 7) o.vel = add(o.vel, add(mul(norm(off), 14 * fl.shockwave), [0, 7, 0]));
+    if (fl.overpower && d < 5) damage(world, o, p.stats.maxHp * 0.15 * fl.overpower, p.id);
+  }
+  if (fl.shockwave || fl.overpower) world.events.push({ type: 'blockwave', id: p.id, pos: playerCenter(p), r: fl.shockwave ? 7 : 5 });
+}
+
+// Rewards for landing a bullet (Scavenger, Refresh, Taste of Blood).
+function onBulletHit(world, ownerId) {
+  const o = world.players.get(ownerId);
+  if (!o || o.dead) return;
+  const fl = o.stats.flags;
+  if (fl.scavenger) {
+    o.ammo = Math.min(o.stats.mag, o.ammo + fl.scavenger);
+    if (o.reloadT > 0 && o.ammo > 0) o.reloadT = 0;
+  }
+  if (fl.refresh) o.blockCd = 0;
+  if (fl.taste) o.tasteT = 3;
 }
 
 function moveAndCollide(p, dt) {
@@ -299,7 +366,7 @@ function explode(world, b, at) {
     const fall = 1 - 0.5 * Math.min(1, d / b.explodeRadius);
     const push = norm(sub(c, at));
     t.vel = add(t.vel, add(mul(push, 7), [0, 4, 0]));
-    damage(world, t, b.explodeDmg * fall, b.owner, { pos: c });
+    damage(world, t, bulletDamage(b) * b.explodeFrac * fall, b.owner, { pos: c });
   }
 }
 
@@ -319,7 +386,7 @@ function deflect(world, b, blocker, at) {
 
 export const bulletScale = (b) => b.size * Math.min(10, 1 + b.growSize * b.age);
 const bulletRadius = (b) => BULLET_R * bulletScale(b);
-export const bulletDamage = (b) => b.dmg * (1 + b.growDmg * b.age);
+export const bulletDamage = (b) => b.dmg * (1 + b.growDmg * b.age) * (1 + b.trickster * b.bounced);
 
 function stepBullets(world, dt) {
   const keep = [];
@@ -327,8 +394,8 @@ function stepBullets(world, dt) {
     b.life -= dt;
     b.age += dt;
     b.vel[1] -= b.gravity * dt;
-    if (b.homing) {
-      let best = null, bd = 30;
+    if (b.seek && b.bounced > 0) {
+      let best = null, bd = 40;
       for (const p of world.players.values()) {
         if (p.dead || p.id === b.owner) continue;
         const d = len(sub(playerCenter(p), b.pos));
@@ -338,7 +405,7 @@ function stepBullets(world, dt) {
         const sp = len(b.vel);
         const want = norm(sub(playerCenter(best), b.pos));
         const cur = norm(b.vel);
-        const k = Math.min(1, b.homing * dt);
+        const k = Math.min(1, b.seek * dt);
         b.vel = mul(norm(add(mul(cur, 1 - k), mul(want, k))), sp);
       }
     }
@@ -364,8 +431,12 @@ function stepBullets(world, dt) {
           remaining = 0;
           continue;
         }
-        damage(world, hitP, bulletDamage(b), b.owner, { pos: at });
-        if (b.poisonDps && !hitP.dead) hitP.dots.push({ src: b.owner, dps: b.poisonDps, t: b.poisonTime });
+        const dmg = bulletDamage(b);
+        if (b.dotTime) {
+          hitP.dots.push({ src: b.owner, dps: dmg / b.dotTime, t: b.dotTime });
+          world.events.push({ type: 'dotHit', id: hitP.id, by: b.owner, pos: at });
+        } else damage(world, hitP, dmg, b.owner, { pos: at });
+        onBulletHit(world, b.owner);
         if (b.explodeRadius) explode(world, b, at);
         alive = false;
       } else if (hitW) {
@@ -373,6 +444,7 @@ function stepBullets(world, dt) {
         if (b.explodeRadius) explode(world, b, at);
         if (b.bounces > 0) {
           b.bounces--;
+          b.bounced++;
           const vn = dot(b.vel, hitW.n);
           b.vel = sub(b.vel, mul(hitW.n, 2 * vn));
           b.pos = add(at, mul(hitW.n, 0.02));
