@@ -32,7 +32,7 @@ Open it from the start screen. Top, front, side and 3D views; place platforms, c
 
 ## Powers
 
-32 powers, with stats modelled on Rounds cards as a starting point. Base stats also follow Rounds:
+33 powers, with stats modelled on Rounds cards as a starting point. Base stats also follow Rounds:
 100 HP, 55 damage, 3 ammo, 2 s reload, 0.3 s between shots, 4 s block cooldown.
 
 The full list with every stat line is in `src/upgrades.js`. Each card is data (`mods`), so tuning is a one-line change.

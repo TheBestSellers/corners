@@ -31,8 +31,11 @@ export const UPGRADES = [
     desc: 'Bullets get stronger every time they bounce.', mods: { trickster: 1, bounces: 2, dmg: -0.2, reload: 0.5 },
     lines: [['+80% Damage per bounce', 1], ['+2 Bounces', 1], ['-20% Damage', 0], ['+0.5s Reload time', 0]] },
   { id: 'seeker', name: 'Target Bounce', color: '#f15bb5', icon: 'M12 4 A8 8 0 1 0 12.01 4 Z M12 9 A3 3 0 1 0 12.01 9 Z',
-    desc: 'Bullets lock on to the nearest enemy after bouncing.', mods: { seek: 1, bounces: 1, dmg: -0.2, reload: 0.25 },
-    lines: [['Homing after bounce', 1], ['+1 Bounce', 1], ['-20% Damage', 0], ['+0.25s Reload time', 0]] },
+    desc: 'After bouncing, bullets lock on to the closest player they can see, you included.', mods: { seek: 1, bounces: 1, dmg: -0.2, reload: 0.25 },
+    lines: [['Homing after bounce (anyone in sight)', 1], ['+1 Bounce', 1], ['-20% Damage', 0], ['+0.25s Reload time', 0]] },
+  { id: 'homing', name: 'Homing', color: '#ff70a6', icon: 'M4 20 C4 8 14 4 20 4 M16 4 H20 V8',
+    desc: 'Bullets curve toward the closest player they can see. Careful: that can be you.', mods: { homing: 1, dmg: -0.25, reload: 0.25 },
+    lines: [['Bullets home on anyone in sight', 1], ['-25% Damage', 0], ['+0.25s Reload time', 0]] },
   { id: 'remote', name: 'Remote', color: '#00f5d4', icon: 'M4 18 L10 12 L14 15 L20 6 M16 6 H20 V10',
     desc: 'Hold fire to steer your bullets with the mouse, like a tiny flight sim.', mods: { remote: 1, speed: -0.4, reload: 0.25 },
     lines: [['Steer bullets while holding fire', 1], ['-40% Bullet speed', 0], ['+0.25s Reload time', 0]] },
@@ -170,10 +173,11 @@ export function computeStats(up = {}) {
     explodeRadius: f('explosive') ? 3 + 0.75 * (f('explosive') - 1) : 0,
     explodeFrac: f('explosive') ? 0.6 : 0, // explosion deals this fraction of bullet damage
     growDmg: 1.0 * f('grow'), // +100% damage per second of flight = +10% per 0.1 s
-    growSize: 2.5 * f('grow'),
+    growSize: 5 * f('grow'), // +500% size per second of flight
     dotTime: f('parasite') ? 5 : f('poison') ? 3 : 0,
     trickster: 0.8 * f('trickster'),
     seek: 6 * f('seek'),
+    homing: 4 * f('homing'),
     flags,
   };
 }

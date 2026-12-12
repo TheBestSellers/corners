@@ -84,7 +84,13 @@ function lock() {
   } catch {}
   updateOverlay();
 }
-$('start').addEventListener('click', (e) => { if (!e.target.closest('#editor-btn')) lock(); });
+$('start').addEventListener('click', (e) => { if (!e.target.closest('#editor-btn, .diag')) lock(); });
+try { world.diagnostic = localStorage.getItem('corners.diag') === 'on'; } catch {}
+$('diag').checked = world.diagnostic;
+$('diag').addEventListener('change', (e) => {
+  world.diagnostic = e.target.checked;
+  try { localStorage.setItem('corners.diag', e.target.checked ? 'on' : 'off'); } catch {}
+});
 
 // ---------- level editor ----------
 let editor = null;
@@ -276,7 +282,9 @@ function showPick() {
   mouseDown = false;
   document.exitPointerLock?.();
   const me = world.players.get(ME);
-  $('death-why').textContent = `You've lost ${me.losses} rounds.`;
+  const all = me.offer.length > 6;
+  $('cards').classList.toggle('compact', all);
+  $('death-why').textContent = all ? 'Diagnostic mode: every power is on offer.' : `You've lost ${me.losses} rounds.`;
   $('cards').innerHTML = me.offer.map((id) => UPGRADE_BY_ID[id]).map((u, i) => {
     const n = me.upgrades[u.id] || 0;
     return `<button class="card" data-id="${u.id}" style="--c:${u.color}">

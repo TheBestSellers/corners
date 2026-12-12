@@ -80,6 +80,14 @@ h1,b,.big{font-family:'Lilita One',Nunito,sans-serif;font-weight:400;letter-spac
 .card em{font-style:normal;font-weight:800;font-size:12px;color:#6b6794}
 .card .key{position:absolute;top:8px;left:10px;font:800 12px Nunito;background:var(--ink);color:#fff;border-radius:5px;padding:0 6px}
 #touch-note{display:none}
+.diag{display:flex;gap:8px;align-items:center;font-size:15px;cursor:pointer;background:rgba(0,0,0,.25);padding:8px 14px;border-radius:12px;min-height:44px}
+.diag input{width:20px;height:20px}
+#cards.compact{max-height:62vh;overflow:auto;gap:8px;padding:6px}
+#cards.compact .card{flex:0 1 160px;padding:10px 8px 8px;font-size:12px;gap:3px}
+#cards.compact .card svg{width:36px;height:36px;padding:6px}
+#cards.compact .card b{font-size:16px}
+#cards.compact .card > span:not(.key){display:none}
+#cards.compact .card li{font-size:11px;padding:1px 6px}
 .row-btns{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
 .btn.alt{background:#5cc8ff;box-shadow:0 6px 0 #2f86b8}
 body.editing #game,body.editing .panel,body.editing #cross,body.editing #tag,body.editing #nums,body.editing #banner{display:none!important}
@@ -162,6 +170,7 @@ body.editing #game,body.editing .panel,body.editing #cross,body.editing #tag,bod
     <span><kbd>H</kbd></span><span>Show controls in game</span>
   </div>
   <div class="row-btns"><button id="start-btn" class="btn">Click to play</button><button id="editor-btn" class="btn alt">Level editor</button></div>
+  <label class="diag"><input type="checkbox" id="diag"> Diagnostic mode: pick any power, after every loss</label>
   <p id="touch-note">Needs a keyboard and mouse for now.</p>
 </div>
 

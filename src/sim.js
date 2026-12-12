@@ -90,6 +90,8 @@ export function createWorld() {
   return {
     time: 0, players: new Map(), bullets: [], events: [], nextBullet: 1,
     // round flow: 'playing' -> 'roundOver' (short pause) -> 'picking' (if anyone earned a power) -> next round
+    // diagnostic mode: human players may pick any power, after every loss
+    diagnostic: false,
     phase: 'playing', phaseT: 0, round: 1, level: LEVEL_INDEX, lastWinner: null,
     props: createProps(LEVELS[LEVEL_INDEX]),
   };
@@ -159,9 +161,10 @@ function endRound(world) {
   for (const p of world.players.values()) {
     if (p === winner) continue;
     p.losses++;
-    if (p.losses % LOSSES_PER_POWER === 0) {
+    const diag = world.diagnostic && !p.bot;
+    if (diag || p.losses % LOSSES_PER_POWER === 0) {
       p.awaitingUpgrade = true;
-      p.offer = makeOffer();
+      p.offer = diag ? UPGRADES.map((u) => u.id) : makeOffer();
       p.botPickT = 1.6;
       earned.push(p.id);
     }
@@ -348,7 +351,7 @@ function spawnBullet(world, p, pos, dir, empowered = false) {
     id: world.nextBullet++, owner: p.id, pos: [...pos], vel: mul(dir, speed), age: 0, life: 4,
     speed, gravity: st.bulletGravity * (st.remote ? 0.25 : 1), remote: st.remote, size: st.bulletSize * (empowered ? 1.5 : 1),
     bounces: st.bounces, bounced: 0, dmg: st.bulletDmg * (empowered ? 2 : 1),
-    growDmg: st.growDmg, growSize: st.growSize, trickster: st.trickster, seek: st.seek,
+    growDmg: st.growDmg, growSize: st.growSize, trickster: st.trickster, seek: st.seek, homing: st.homing,
     explodeRadius: st.explodeRadius, explodeFrac: st.explodeFrac, dotTime: st.dotTime,
     kind: st.explodeRadius ? 'explosive' : st.dotTime ? 'parasite' : st.growDmg ? 'grow' : st.bounces ? 'bouncy' : 'plain',
   });
@@ -459,7 +462,11 @@ function deflect(world, b, blocker, at) {
   world.events.push({ type: 'deflect', id: blocker.id, pos: at });
 }
 
-export const bulletScale = (b) => b.size * Math.min(10, 1 + b.growSize * b.age);
+const ARM_TIME = 0.25;
+// Homing bullets can come back and hit whoever fired them.
+const canHitOwner = (b) => (b.homing && b.age > ARM_TIME) || (b.seek && b.bounced > 0);
+
+export const bulletScale = (b) => b.size * Math.min(16, 1 + b.growSize * b.age);
 const bulletRadius = (b) => BULLET_R * bulletScale(b);
 export const bulletDamage = (b) => b.dmg * (1 + b.growDmg * b.age) * (1 + b.trickster * b.bounced);
 
@@ -469,19 +476,33 @@ function stepBullets(world, dt) {
     b.life -= dt;
     b.age += dt;
     b.vel[1] -= b.gravity * dt;
-    if (b.seek && b.bounced > 0) {
+    // Homing / Target Bounce: steer toward the closest player the bullet can see, shooter included.
+    // (A short arming time stops a fresh bullet from turning straight back into the gun.)
+    const turn = (b.homing && b.age > ARM_TIME ? b.homing : 0) + (b.seek && b.bounced > 0 ? b.seek : 0);
+    if (turn) {
       let best = null, bd = 40;
       for (const p of world.players.values()) {
-        if (p.dead || p.id === b.owner) continue;
-        const d = len(sub(playerCenter(p), b.pos));
-        if (d < bd) { bd = d; best = p; }
+        if (p.dead || (p.id === b.owner && !canHitOwner(b))) continue;
+        const to = sub(playerCenter(p), b.pos);
+        const d = len(to);
+        if (d >= bd) continue;
+        const dir = norm(to);
+        if (raycastLevel(b.pos, dir, d) || rayProps(world, b.pos, dir, d)) continue; // can't see them
+        bd = d;
+        best = p;
       }
       if (best) {
         const sp = len(b.vel);
         const want = norm(sub(playerCenter(best), b.pos));
         const cur = norm(b.vel);
-        const k = Math.min(1, b.seek * dt);
-        b.vel = mul(norm(add(mul(cur, 1 - k), mul(want, k))), sp);
+        // turn at up to `turn` radians per second toward the target
+        const c = Math.max(-1, Math.min(1, dot(cur, want)));
+        const ang = Math.acos(c);
+        const step = Math.min(ang, turn * dt);
+        if (ang > 1e-4) {
+          const perp = norm(sub(want, mul(cur, c)));
+          b.vel = mul(norm(add(mul(cur, Math.cos(step)), mul(perp, Math.sin(step)))), sp);
+        }
       }
     }
     let remaining = len(b.vel) * dt;
@@ -493,7 +514,7 @@ function stepBullets(world, dt) {
       // nearest player hit (box grown by bullet radius)
       let hitP = null, tP = remaining;
       for (const p of world.players.values()) {
-        if (p.dead || p.id === b.owner) continue;
+        if (p.dead || (p.id === b.owner && !canHitOwner(b))) continue;
         const bx = playerBox(p, rad);
         const h = rayBox(b.pos, dir, remaining, bx.min, bx.max);
         if (h && h.t < tP) { tP = h.t; hitP = p; }
