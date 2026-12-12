@@ -258,10 +258,10 @@ function spawnBullet(world, p, pos, dir) {
   world.bullets.push({
     id: world.nextBullet++, owner: p.id, pos: [...pos], vel: mul(dir, st.bulletSpeed), age: 0, life: 4,
     speed: st.bulletSpeed, gravity: st.bulletGravity, size: st.bulletSize,
-    bounces: st.bounces, dmg: st.bulletDmg, grow: st.grow, homing: st.homing,
+    bounces: st.bounces, dmg: st.bulletDmg, growDmg: st.growDmg, growSize: st.growSize, homing: st.homing,
     explodeRadius: st.explodeRadius, explodeDmg: st.explodeDmg,
     poisonDps: st.poisonDps, poisonTime: st.poisonTime,
-    kind: st.explodeRadius ? 'explosive' : st.poisonDps ? 'parasite' : st.grow ? 'grow' : st.bounces ? 'bouncy' : 'plain',
+    kind: st.explodeRadius ? 'explosive' : st.poisonDps ? 'parasite' : st.growDmg ? 'grow' : st.bounces ? 'bouncy' : 'plain',
   });
 }
 
@@ -317,8 +317,9 @@ function deflect(world, b, blocker, at) {
   world.events.push({ type: 'deflect', id: blocker.id, pos: at });
 }
 
-const bulletRadius = (b) => BULLET_R * b.size * (1 + b.grow * b.age);
-export const bulletDamage = (b) => b.dmg * (1 + b.grow * b.age);
+export const bulletScale = (b) => b.size * Math.min(10, 1 + b.growSize * b.age);
+const bulletRadius = (b) => BULLET_R * bulletScale(b);
+export const bulletDamage = (b) => b.dmg * (1 + b.growDmg * b.age);
 
 function stepBullets(world, dt) {
   const keep = [];

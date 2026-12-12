@@ -14,7 +14,7 @@ export const UPGRADES = [
     desc: 'You get bigger and gain 75% more max health.',
     icon: 'M4 4 H20 V20 H4 Z M8 8 V16 H16 V8 Z' },
   { id: 'grow', name: 'Grow', color: '#ffd447',
-    desc: 'Bullets swell up the longer they fly, getting bigger and hitting harder.',
+    desc: 'Slower shots that swell up as they fly: +10% damage every 0.1 seconds in the air.',
     icon: 'M4 12 A2 2 0 1 0 8 12 A2 2 0 1 0 4 12 Z M11 12 A3.5 3.5 0 1 0 18 12 A3.5 3.5 0 1 0 11 12 Z' },
   { id: 'machinegun', name: 'Machine Gun', color: '#ff5d73',
     desc: 'Hold to spray. Much faster fire and +7 ammo, but each bullet hits softer.',
@@ -57,14 +57,16 @@ export function computeStats(up = {}) {
     lifeSteal: 0.3 * n('parasite'),
     poisonDps: 8 * n('parasite'),
     poisonTime: 3,
-    grow: 1.2 * n('grow'), // extra size & damage per second of flight
+    growDmg: 1.0 * n('grow'), // +100% damage per second of flight (10% per 0.1 s)
+    growSize: 2.5 * n('grow'), // +250% size per second of flight
     pellets: 1 + 2 * n('buckshot'),
     spread: n('buckshot') ? 0.07 : 0,
     homing: 3 * n('homing'), // turn rate, rad/s
     bulletDmg: 34 * Math.pow(1.6, n('heavy')) * (mg ? 0.4 : 1) * (n('buckshot') ? 0.55 : 1),
     bulletSize: 1 * Math.pow(1.4, n('heavy')),
-    bulletSpeed: 32 * Math.pow(1.5, n('fast')) * Math.pow(0.85, n('heavy')),
-    bulletGravity: 20 * Math.pow(0.5, n('fast')) * Math.pow(1.25, n('heavy')),
+    bulletSpeed: 32 * Math.pow(1.5, n('fast')) * Math.pow(0.85, n('heavy')) * Math.pow(0.55, n('grow')),
+    // Grow's slower bullets get lighter gravity too, so they keep roughly the same range
+    bulletGravity: 20 * Math.pow(0.5, n('fast')) * Math.pow(1.25, n('heavy')) * Math.pow(0.3, n('grow')),
     auto: mg > 0,
     fireInterval: mg ? 0.1 / Math.sqrt(mg) : 0.3,
     mag: 3 + 7 * mg,

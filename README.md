@@ -32,7 +32,7 @@ F / M / B toggle dummy shooting / moving / blocking, K self-destruct (to test th
 | Explosive Bullets | Bullets burst on impact |
 | Parasite | 30% life steal and poison for 3 s |
 | Large | +30% size and +75% max health |
-| Grow | Bullets get bigger and hit harder the longer they fly |
+| Grow | Slower shots with floatier arcs that swell up in flight: +10% damage per 0.1 s airborne, +250% size per second |
 | Machine Gun | Hold to fire, much faster, +7 ammo, less damage per bullet |
 | Buckshot | +2 pellets in a spread, less damage per pellet |
 | Homing | Bullets curve toward the nearest enemy |

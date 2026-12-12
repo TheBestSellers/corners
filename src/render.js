@@ -1,7 +1,7 @@
 // render.js — everything three.js. Reads the sim's world state, never changes it.
 import * as THREE from 'three';
 import { LEVEL } from './level.js';
-import { lookDir, rightOf, raycastLevel } from './sim.js';
+import { lookDir, rightOf, raycastLevel, bulletScale } from './sim.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -166,7 +166,7 @@ export class Renderer {
         this.scene.add(m);
         this.bullets.set(b.id, m);
       }
-      m.scale.setScalar(b.size * (1 + b.grow * b.age));
+      m.scale.setScalar(bulletScale(b));
       m.position.set(...b.pos);
       m.lookAt(b.pos[0] + b.vel[0], b.pos[1] + b.vel[1], b.pos[2] + b.vel[2]);
     }
