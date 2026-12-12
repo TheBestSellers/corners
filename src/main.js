@@ -2,7 +2,8 @@
 // Today the sim runs locally. For multiplayer, `localStep` becomes "send cmd to the room,
 // apply snapshots from the server" and nothing else in the client needs to change shape.
 import { Renderer } from './render.js';
-import { createWorld, addPlayer, step, chooseUpgrade, kill, TICK, lookDir, muzzlePos, raycastLevel, rayBox, playerBox, eyePos, vec, rightOf } from './sim.js';
+import { LEVELS, SPAWNS } from './level.js';
+import { createWorld, addPlayer, step, chooseUpgrade, kill, TICK, LOSSES_PER_POWER, lookDir, muzzlePos, raycastLevel, rayBox, playerBox, eyePos, vec, rightOf } from './sim.js';
 import { createBotBrain, botCommand } from './bot.js';
 import { UPGRADES, UPGRADE_BY_ID } from './upgrades.js';
 import { Sound } from './sound.js';
@@ -16,7 +17,7 @@ const world = createWorld();
 const ME = 'you', DUMMY = 'dummy';
 addPlayer(world, ME, { name: 'You', color: '#ff5d73', spawn: 0 });
 addPlayer(world, DUMMY, { name: 'Dummy', color: '#4f8cff', bot: true, spawn: 1 });
-const brain = createBotBrain([0, 0, -17]);
+const brain = createBotBrain([...SPAWNS[1].pos]);
 const botOpts = { move: true, shoot: true, block: false };
 
 // ---------- input ----------
@@ -136,6 +137,7 @@ function frame(now) {
     for (const e of world.events) handleEvent(e);
     world.events.length = 0;
   }
+  if (me.awaitingUpgrade && world.phase === 'picking' && $('death').classList.contains('hide')) showPick();
   R.update(world, ME, view, dt);
   R.updateCamera(world, me, view);
   R.render();
@@ -172,22 +174,54 @@ function handleEvent(e) {
     case 'reload': if (e.id === ME) sound.reload(); break;
     case 'death':
       sound.death();
-      if (e.id === ME) onMyDeath(e);
-      else toast(e.by === ME ? 'Dummy splatted! It picks a power and comes back.' : 'Dummy fell off');
+      if (e.id === ME) { mouseDown = false; lastDeath = e; }
       break;
+    case 'roundEnd': onRoundEnd(e); break;
+    case 'roundStart': onRoundStart(e); break;
     case 'upgrade':
       if (e.id === DUMMY) toast(`Dummy took ${UPGRADE_BY_ID[e.upgrade].name}`);
+      if (e.id === ME) $('death').classList.add('hide');
       break;
   }
 }
 
+// ---------- rounds ----------
+let lastDeath = null;
+function onRoundEnd(e) {
+  const me = world.players.get(ME);
+  const won = e.winner === ME;
+  const title = won ? 'You win the round!' : e.winner ? 'Dummy wins the round' : 'Nobody survived';
+  let sub;
+  if (e.earned.includes(ME)) sub = `That's ${LOSSES_PER_POWER} losses. Pick a power!`;
+  else if (!won) sub = `${me.losses % LOSSES_PER_POWER} of ${LOSSES_PER_POWER} losses toward your next power`;
+  else sub = e.earned.includes(DUMMY) ? 'The dummy earned a power' : 'Next level coming up';
+  banner(title, sub, 2.2);
+  sound[won ? 'hit' : 'death']();
+}
+function onRoundStart(e) {
+  const me = world.players.get(ME);
+  R.loadLevel(LEVELS[e.level]);
+  brain.home = [...SPAWNS[1].pos];
+  view.yaw = me.yaw;
+  view.pitch = 0;
+  lastDeath = null;
+  banner(`Round ${e.round}`, LEVELS[e.level].name, 1.6);
+}
+let bannerT;
+function banner(title, sub, secs) {
+  $('banner-title').textContent = title;
+  $('banner-sub').textContent = sub;
+  $('banner').classList.add('on');
+  clearTimeout(bannerT);
+  bannerT = setTimeout(() => $('banner').classList.remove('on'), secs * 1000);
+}
+
 // ---------- HUD ----------
-function onMyDeath(e) {
+function showPick() {
   mouseDown = false;
   document.exitPointerLock?.();
   const me = world.players.get(ME);
-  const how = e.by === ME ? (me.pos[1] < -10 ? 'You fell off the world.' : 'You splatted yourself.') : 'The dummy got you.';
-  $('death-why').textContent = how;
+  $('death-why').textContent = `You've lost ${me.losses} rounds.`;
   $('cards').innerHTML = me.offer.map((id) => UPGRADE_BY_ID[id]).map((u, i) => {
     const n = me.upgrades[u.id] || 0;
     return `<button class="card" data-id="${u.id}" style="--c:${u.color}">
@@ -212,7 +246,7 @@ function updateOverlay() {
   $('start-btn').textContent = started ? 'Click to resume' : 'Click to play';
 }
 
-const hud = { hp: $('hp-fill'), hpText: $('hp-text'), ammo: $('ammo'), score: $('score'), ups: $('ups'), tag: $('tag'), tagFill: $('tag-fill'), tagUps: $('tag-ups'), reload: $('reload'), mode: $('mode'), block: $('block-fill'), blockBox: $('block-box') };
+const hud = { hp: $('hp-fill'), hpText: $('hp-text'), ammo: $('ammo'), score: $('score'), ups: $('ups'), tag: $('tag'), tagFill: $('tag-fill'), tagUps: $('tag-ups'), reload: $('reload'), mode: $('mode'), block: $('block-fill'), blockBox: $('block-box'), loss: $('loss') };
 let lastUps = '', lastTagUps = '';
 function drawHud(me, dummy, dt) {
   const st = me.stats;
@@ -224,7 +258,9 @@ function drawHud(me, dummy, dt) {
   hud.blockBox.classList.toggle('ready', me.blockCd <= 0);
   hud.blockBox.classList.toggle('on', me.blockT > 0);
   hud.reload.style.width = me.reloadT > 0 ? `${(1 - me.reloadT / st.reload) * 100}%` : '0%';
-  hud.score.textContent = `You ${me.kills}  ·  Dummy ${dummy.kills}`;
+  hud.score.textContent = `You ${me.wins}  ·  Dummy ${dummy.wins}`;
+  const lp = me.losses % LOSSES_PER_POWER;
+  hud.loss.textContent = `Power in ${LOSSES_PER_POWER - lp} loss${LOSSES_PER_POWER - lp > 1 ? 'es' : ''}`;
   hud.mode.textContent = R.firstPerson ? 'First person (V)' : 'Third person (V)';
   const ups = upChips(me);
   if (ups !== lastUps) { hud.ups.innerHTML = ups; lastUps = ups; }

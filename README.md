@@ -3,7 +3,7 @@
 A browser 3D shooter with blocky characters, toy blasters and a floating-platform arena.
 Every time you die you pick a power, and powers stack.
 
-This is milestone 1: single player against a training dummy that fires back.
+This is milestone 1: single player against a training dummy that fires back, across 5 levels.
 
 ## Play locally
 
@@ -19,10 +19,11 @@ F / M / B toggle dummy shooting / moving / blocking, K self-destruct (to test th
 
 ## Rules
 
+- A round ends when only one player is left standing. The next round starts on a random different level (5 levels in `src/level.js`).
+- Every 2 rounds you lose, you're offered 5 random powers and pick one. Powers stack.
 - Bullets have gravity and arc, so aim above far targets.
 - Semi-auto: one shot per click, 3 shots, then an automatic reload. Machine Gun is the only way to hold-to-fire.
 - Block (right-click or Q): a short shield. Any bullet that hits it is thrown back on an arc that lands on the shooter. Blocking also ignores explosions.
-- When you die you're offered 5 random powers and pick one. Powers stack.
 
 ## Powers
 

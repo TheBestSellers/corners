@@ -1,6 +1,6 @@
 // render.js — everything three.js. Reads the sim's world state, never changes it.
 import * as THREE from 'three';
-import { LEVEL } from './level.js';
+import { LEVEL, LEVELS, LEVEL_INDEX } from './level.js';
 import { lookDir, rightOf, raycastLevel, bulletScale } from './sim.js';
 
 export class Renderer {
@@ -41,16 +41,9 @@ export class Renderer {
     sun.shadow.bias = -0.0005;
     s.add(sun);
 
-    for (const b of LEVEL) {
-      const top = tileMaterial(b.top, b.s[0], b.s[2], b.crate);
-      const sideX = tileMaterial(b.side, b.s[2], b.s[1], b.crate, true);
-      const sideZ = tileMaterial(b.side, b.s[0], b.s[1], b.crate, true);
-      const bottom = new THREE.MeshLambertMaterial({ color: shade(b.side, -0.3) });
-      const m = new THREE.Mesh(new THREE.BoxGeometry(...b.s), [sideX, sideX, top, bottom, sideZ, sideZ]);
-      m.position.set(...b.c);
-      m.castShadow = m.receiveShadow = true;
-      s.add(m);
-    }
+    this.levelGroup = new THREE.Group();
+    s.add(this.levelGroup);
+    this.loadLevel(LEVELS[LEVEL_INDEX]);
 
     // sea far below + blocky clouds for depth
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: '#3aa7e0' }));
@@ -79,6 +72,27 @@ export class Renderer {
       s.add(m);
       return m;
     });
+  }
+
+  loadLevel(level) {
+    const g = this.levelGroup;
+    for (const m of [...g.children]) {
+      g.remove(m);
+      m.geometry.dispose();
+      for (const mat of [].concat(m.material)) { mat.map?.dispose(); mat.dispose(); }
+    }
+    for (const b of level.boxes) {
+      const top = tileMaterial(b.top, b.s[0], b.s[2], b.crate);
+      const sideX = tileMaterial(b.side, b.s[2], b.s[1], b.crate, true);
+      const sideZ = tileMaterial(b.side, b.s[0], b.s[1], b.crate, true);
+      const bottom = new THREE.MeshLambertMaterial({ color: shade(b.side, -0.3) });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(...b.s), [sideX, sideX, top, bottom, sideZ, sideZ]);
+      m.position.set(...b.c);
+      m.castShadow = m.receiveShadow = true;
+      g.add(m);
+    }
+    this.scene.background.set(level.sky);
+    this.scene.fog.color.set(level.sky);
   }
 
   ensureChar(p) {

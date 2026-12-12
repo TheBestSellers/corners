@@ -26,8 +26,8 @@ export function botCommand(world, bot, brain, target, opts, dt) {
 
   if (opts.move) {
     // strafe side to side around its home spot
-    const side = Math.sin(brain.phase * 0.7) * 4;
-    const want = [brain.home[0] + side, 0, brain.home[2] + Math.cos(brain.phase * 0.45) * 2];
+    const side = Math.sin(brain.phase * 0.7) * 2.5;
+    const want = [brain.home[0] + side, 0, brain.home[2] + Math.cos(brain.phase * 0.45) * 1.5];
     const to = vec.sub(want, bot.pos);
     to[1] = 0;
     if (Math.hypot(to[0], to[2]) > 0.4) {

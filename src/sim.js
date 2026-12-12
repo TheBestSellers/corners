@@ -1,10 +1,12 @@
 // sim.js — the game simulation. Pure data + math: no three.js, no DOM.
 // The same module can later run inside a Cloudflare Durable Object as the authoritative server;
 // clients would then send `cmd` objects and receive snapshots of `world`.
-import { LEVEL, SPAWNS, KILL_Y } from './level.js';
+import { LEVEL, SPAWNS, KILL_Y, LEVEL_INDEX, setLevel, randomOtherLevel } from './level.js';
 import { UPGRADES, OFFER_SIZE, computeStats } from './upgrades.js';
 
 export const TICK = 1 / 60;
+export const LOSSES_PER_POWER = 2;
+const ROUND_OVER_TIME = 2.2;
 const GRAV = -28;
 const JUMP = 11;
 const HALF_W = 0.45;
@@ -84,7 +86,11 @@ export function muzzlePos(p) {
 
 // ---------- world ----------
 export function createWorld() {
-  return { time: 0, players: new Map(), bullets: [], events: [], nextBullet: 1 };
+  return {
+    time: 0, players: new Map(), bullets: [], events: [], nextBullet: 1,
+    // round flow: 'playing' -> 'roundOver' (short pause) -> 'picking' (if anyone earned a power) -> next round
+    phase: 'playing', phaseT: 0, round: 1, level: LEVEL_INDEX, lastWinner: null,
+  };
 }
 
 export function addPlayer(world, id, { name, color, bot = false, spawn = 0 }) {
@@ -95,7 +101,7 @@ export function addPlayer(world, id, { name, color, bot = false, spawn = 0 }) {
     hp: 100, ammo: 3, fireT: 0, fireBuf: 0, reloadT: 0,
     blockT: 0, blockCd: 0, empowered: false, tasteT: 0,
     dead: false, awaitingUpgrade: false, offer: [], botPickT: 0,
-    dots: [], kills: 0, deaths: 0, moving: 0,
+    dots: [], kills: 0, deaths: 0, wins: 0, losses: 0, moving: 0,
   };
   world.players.set(id, p);
   respawn(world, p);
@@ -134,11 +140,44 @@ function makeOffer() {
 
 export function chooseUpgrade(world, id, upId) {
   const p = world.players.get(id);
-  if (!p || !p.dead || !p.awaitingUpgrade || !p.offer.includes(upId)) return false;
+  if (!p || !p.awaitingUpgrade || !p.offer.includes(upId)) return false;
   p.upgrades[upId] = (p.upgrades[upId] || 0) + 1;
+  p.awaitingUpgrade = false;
+  p.offer = [];
   world.events.push({ type: 'upgrade', id, upgrade: upId });
-  respawn(world, p);
   return true;
+}
+
+function endRound(world) {
+  const alive = [...world.players.values()].filter((p) => !p.dead);
+  const winner = alive.length === 1 ? alive[0] : null;
+  world.lastWinner = winner ? winner.id : null;
+  if (winner) winner.wins++;
+  const earned = [];
+  for (const p of world.players.values()) {
+    if (p === winner) continue;
+    p.losses++;
+    if (p.losses % LOSSES_PER_POWER === 0) {
+      p.awaitingUpgrade = true;
+      p.offer = makeOffer();
+      p.botPickT = 1.6;
+      earned.push(p.id);
+    }
+  }
+  world.phase = 'roundOver';
+  world.phaseT = ROUND_OVER_TIME;
+  world.events.push({ type: 'roundEnd', winner: world.lastWinner, earned, round: world.round });
+}
+
+function startRound(world) {
+  const next = randomOtherLevel(world.level);
+  setLevel(next);
+  world.level = next;
+  world.round++;
+  world.bullets = [];
+  world.phase = 'playing';
+  for (const p of world.players.values()) respawn(world, p);
+  world.events.push({ type: 'roundStart', round: world.round, level: next });
 }
 
 export function damage(world, target, amount, srcId, { poison = false, pos = null } = {}) {
@@ -162,11 +201,8 @@ export function kill(world, p, byId) {
   if (p.dead) return;
   p.dead = true;
   p.hp = 0;
-  p.awaitingUpgrade = true;
-  p.offer = makeOffer();
   p.deaths++;
   p.dots = [];
-  p.botPickT = 1.6;
   const killer = world.players.get(byId);
   if (killer && killer.id !== p.id) killer.kills++;
   world.events.push({ type: 'death', id: p.id, by: byId, pos: [...p.pos], vel: [...p.vel] });
@@ -175,16 +211,26 @@ export function kill(world, p, byId) {
 // cmd = { mx, mz, jump, fire (held), firePressed, block, reload, yaw, pitch, aim:[x,y,z] unit vector }
 export function step(world, cmds, dt = TICK) {
   world.time += dt;
-  for (const p of world.players.values()) {
-    if (p.dead) {
+  if (world.phase === 'picking') {
+    for (const p of world.players.values()) {
       if (p.bot && p.awaitingUpgrade && (p.botPickT -= dt) <= 0) {
         chooseUpgrade(world, p.id, p.offer[Math.floor(Math.random() * p.offer.length)]);
       }
-      continue;
     }
-    stepPlayer(world, p, cmds.get(p.id) || {}, dt);
+    if (![...world.players.values()].some((p) => p.awaitingUpgrade)) startRound(world);
+    return;
+  }
+  for (const p of world.players.values()) {
+    if (!p.dead) stepPlayer(world, p, cmds.get(p.id) || {}, dt);
   }
   stepBullets(world, dt);
+  if (world.phase === 'playing' && world.players.size > 1) {
+    const alive = [...world.players.values()].filter((p) => !p.dead).length;
+    if (alive <= 1) endRound(world);
+  } else if (world.phase === 'roundOver' && (world.phaseT -= dt) <= 0) {
+    if ([...world.players.values()].some((p) => p.awaitingUpgrade)) world.phase = 'picking';
+    else startRound(world);
+  }
 }
 
 function stepPlayer(world, p, cmd, dt) {
