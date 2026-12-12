@@ -14,19 +14,33 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
-Controls: WASD move, mouse aim, click shoot, Space jump, R reload, V first/third person,
-F toggle dummy shooting, M toggle dummy moving, K self-destruct (to test the power pick), H show controls.
+Controls: WASD move, mouse aim, click shoot, right-click or Q block, Space jump, R reload, V first/third person,
+F / M / B toggle dummy shooting / moving / blocking, K self-destruct (to test the power pick), H show controls.
+
+## Rules
+
+- Bullets have gravity and arc, so aim above far targets.
+- Semi-auto: one shot per click, 3 shots, then an automatic reload. Machine Gun is the only way to hold-to-fire.
+- Block (right-click or Q): a short shield. Any bullet that hits it is thrown back on an arc that lands on the shooter. Blocking also ignores explosions.
+- When you die you're offered 5 random powers and pick one. Powers stack.
 
 ## Powers
 
 | Power | Effect per stack |
 |---|---|
 | Bouncy Bullets | +2 ricochets off floors and walls |
-| Explosive Bullets | Bullets burst on impact (14 damage, radius grows with stacks) |
-| Parasite | 30% life steal and 6 dps poison for 3 s |
+| Explosive Bullets | Bullets burst on impact |
+| Parasite | 30% life steal and poison for 3 s |
 | Large | +30% size and +75% max health |
-
-Add a power by adding it to `src/upgrades.js` and handling its stat in `src/sim.js`.
+| Grow | Bullets get bigger and hit harder the longer they fly |
+| Machine Gun | Hold to fire, much faster, +7 ammo, less damage per bullet |
+| Buckshot | +2 pellets in a spread, less damage per pellet |
+| Homing | Bullets curve toward the nearest enemy |
+| Heavy Rounds | +60% damage, bigger bullets, slower and droppier |
+| Fast Bullets | 50% faster with a flatter arc |
+| Quick Hands | 40% faster reload |
+| Extra Jump | +1 mid-air jump |
+| Deflector | Block recharges 40% faster and lasts longer |
 
 ## Layout
 

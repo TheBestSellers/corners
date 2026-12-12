@@ -112,7 +112,9 @@ export class Renderer {
       c.legR.rotation.x = p.onGround ? -swing : -0.3;
       c.armR.rotation.x = Math.PI / 2 + pitch;
       c.armL.rotation.x = Math.PI / 2 + pitch - 0.15;
-      c.head.rotation.x = pitch * 0.5;
+      c.body.rotation.x = pitch * 0.15;
+      c.shield.visible = p.blockT > 0;
+      if (c.shield.visible) c.shield.material.opacity = 0.2 + 0.25 * Math.sin(world.time * 40) ** 2;
       c.flash = Math.max(0, c.flash - dt * 4);
       c.poison = p.dots.length > 0;
       for (const m of c.tintable) {
@@ -121,9 +123,9 @@ export class Renderer {
       }
       c.recoil = Math.max(0, c.recoil - dt * 8);
       c.gun.position.z = 0.0;
-      c.gun.position.y = -0.62 + c.recoil * 0.12;
+      c.gun.position.y = -0.5 + c.recoil * 0.12;
       const fp = isMe && this.firstPerson;
-      c.head.visible = c.body.visible = c.legL.visible = c.legR.visible = !fp;
+      c.body.visible = c.legL.visible = c.legR.visible = !fp;
       c.armL.visible = !fp;
     }
 
@@ -140,13 +142,13 @@ export class Renderer {
     const dir = lookDir(view.yaw, view.pitch);
     if (this.firstPerson) {
       const f = [Math.sin(view.yaw), Math.cos(view.yaw)];
-      cam.position.set(me.pos[0] + f[0] * 0.45 * s, me.pos[1] + 1.75 * s, me.pos[2] + f[1] * 0.45 * s);
+      cam.position.set(me.pos[0] + f[0] * 0.45 * s, me.pos[1] + 1.45 * s, me.pos[2] + f[1] * 0.45 * s);
       cam.fov !== 75 && ((cam.fov = 75), cam.updateProjectionMatrix());
       return;
     }
     cam.fov !== 68 && ((cam.fov = 68), cam.updateProjectionMatrix());
     const r = rightOf(view.yaw);
-    const pivot = [me.pos[0] + r[0] * 1.0 * s, me.pos[1] + 2.15 * s, me.pos[2] + r[2] * 1.0 * s];
+    const pivot = [me.pos[0] + r[0] * 1.0 * s, me.pos[1] + 1.95 * s, me.pos[2] + r[2] * 1.0 * s];
     let dist = 4.4 * s;
     const back = [-dir[0], -dir[1], -dir[2]];
     const hit = raycastLevel(pivot, back, dist + 0.3);
@@ -164,6 +166,7 @@ export class Renderer {
         this.scene.add(m);
         this.bullets.set(b.id, m);
       }
+      m.scale.setScalar(b.size * (1 + b.grow * b.age));
       m.position.set(...b.pos);
       m.lookAt(b.pos[0] + b.vel[0], b.pos[1] + b.vel[1], b.pos[2] + b.vel[2]);
     }
@@ -189,6 +192,8 @@ export class Renderer {
     } else if (e.type === 'death') {
       const p = world.players.get(e.id);
       this.shatter(e.pos, e.vel, p ? p.color : '#fff', p ? p.stats.scale : 1);
+    } else if (e.type === 'deflect') {
+      this.burst(e.pos, '#bff3ff', 12, 7, 0.12);
     } else if (e.type === 'spawn') {
       this.burst([e.pos[0], e.pos[1] + 1, e.pos[2]], '#ffffff', 14, 5, 0.18);
     }
@@ -243,10 +248,10 @@ export class Renderer {
   }
 
   shatter(pos, vel, color, s) {
-    const mats = [new THREE.MeshLambertMaterial({ color }), new THREE.MeshLambertMaterial({ color: shade(color, -0.35) })];
-    const parts = [[0.8, 0.65, 0.5, 1.1], [0.5, 0.5, 0.5, 1.65], [0.22, 0.65, 0.22, 1.1], [0.22, 0.65, 0.22, 1.1], [0.28, 0.8, 0.28, 0.4], [0.28, 0.8, 0.28, 0.4]];
+    const mats = [new THREE.MeshLambertMaterial({ color }), new THREE.MeshLambertMaterial({ color: '#1d1b3a' })];
+    const parts = [[0.9, 0.9, 0.9, 1.15], [0.07, 0.5, 0.07, 1.0], [0.07, 0.5, 0.07, 1.0], [0.07, 0.72, 0.07, 0.36], [0.07, 0.72, 0.07, 0.36]];
     parts.forEach(([w, h, d, y], i) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w * s, h * s, d * s), mats[i % 2]);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w * s, h * s, d * s), mats[i ? 1 : 0]);
       m.castShadow = true;
       m.position.set(pos[0], pos[1] + y * s, pos[2]);
       const v = [vel[0] * 0.5 + (Math.random() - 0.5) * 8, 5 + Math.random() * 6, vel[2] * 0.5 + (Math.random() - 0.5) * 8];
@@ -272,8 +277,8 @@ export class Renderer {
 
 // ---------- characters ----------
 const CUBE = new THREE.BoxGeometry(1, 1, 1);
-const BULLET_GEO = new THREE.CapsuleGeometry(0.07, 0.28, 3, 6).rotateX(Math.PI / 2);
-const KIND_COLOR = { plain: '#fff7c2', bouncy: '#3ec5ff', explosive: '#ff7a2f', parasite: '#8be04e' };
+const BULLET_GEO = new THREE.SphereGeometry(0.12, 10, 8);
+const KIND_COLOR = { plain: '#fff7c2', grow: '#ffd447', bouncy: '#3ec5ff', explosive: '#ff7a2f', parasite: '#8be04e' };
 const BULLET_MATS = Object.fromEntries(Object.entries(KIND_COLOR).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: c })]));
 
 function box(w, h, d, mat, x = 0, y = 0, z = 0) {
@@ -286,45 +291,47 @@ function box(w, h, d, mat, x = 0, y = 0, z = 0) {
 function makeCharacter(color) {
   const main = new THREE.MeshLambertMaterial({ color });
   const dark = new THREE.MeshLambertMaterial({ color: shade(color, -0.3) });
+  const stick = new THREE.MeshLambertMaterial({ color: '#1d1b3a' });
   const white = new THREE.MeshBasicMaterial({ color: '#ffffff' });
   const black = new THREE.MeshBasicMaterial({ color: '#1b1b2a' });
   const root = new THREE.Group();
 
-  const body = box(0.8, 0.65, 0.5, main, 0, 1.1, 0);
-  body.add(box(0.82, 0.12, 0.52, dark, 0, -0.26, 0)); // belt
+  // one square body; the face is on the front (-Z)
+  const body = new THREE.Group();
+  body.position.set(0, 1.15, 0);
+  body.add(box(0.9, 0.9, 0.9, main));
+  for (const sx of [-0.18, 0.18]) {
+    body.add(box(0.2, 0.24, 0.02, white, sx, 0.12, -0.455));
+    body.add(box(0.09, 0.12, 0.02, black, sx + 0.03, 0.1, -0.47));
+  }
+  body.add(box(0.3, 0.05, 0.02, dark, 0, -0.14, -0.455)); // mouth
   root.add(body);
 
-  const head = new THREE.Group();
-  head.position.set(0, 1.42, 0);
-  const skull = box(0.56, 0.5, 0.5, main, 0, 0.25, 0);
-  head.add(skull);
-  // big cartoon eyes on the front (-Z)
-  for (const sx of [-0.13, 0.13]) {
-    head.add(box(0.15, 0.17, 0.02, white, sx, 0.3, -0.26));
-    head.add(box(0.07, 0.09, 0.02, black, sx + 0.02, 0.29, -0.275));
-  }
-  head.add(box(0.5, 0.06, 0.04, dark, 0, 0.47, -0.25)); // brow band
-  root.add(head);
-
-  const limb = (x, y, w, h, mat) => {
+  const limb = (x, y, h) => {
     const pivot = new THREE.Group();
     pivot.position.set(x, y, 0);
-    pivot.add(box(w, h, w, mat, 0, -h / 2 + 0.05, 0));
+    pivot.add(box(0.07, h, 0.07, stick, 0, -h / 2, 0));
     root.add(pivot);
     return pivot;
   };
-  const legL = limb(-0.2, 0.8, 0.28, 0.8, dark);
-  const legR = limb(0.2, 0.8, 0.28, 0.8, dark);
-  const armL = limb(-0.52, 1.35, 0.22, 0.65, main);
-  const armR = limb(0.52, 1.35, 0.22, 0.65, main);
-  armL.rotation.z = -0.35;
+  const legL = limb(-0.2, 0.72, 0.72);
+  const legR = limb(0.2, 0.72, 0.72);
+  const armL = limb(-0.47, 1.2, 0.5);
+  const armR = limb(0.47, 1.2, 0.5);
+  armL.rotation.z = -0.5;
 
   const gun = makeGun();
-  gun.position.set(0, -0.62, 0);
+  gun.position.set(0, -0.5, 0);
   gun.rotation.x = -Math.PI / 2;
   armR.add(gun);
 
-  return { root, body, head, legL, legR, armL, armR, gun, walk: 0, flash: 0, recoil: 0, tintable: [main, dark] };
+  const shield = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: '#bff3ff', transparent: true, opacity: 0.35, depthWrite: false }));
+  shield.position.set(0, 0.9, 0);
+  shield.scale.setScalar(1.15);
+  shield.visible = false;
+  root.add(shield);
+
+  return { root, body, legL, legR, armL, armR, gun, shield, walk: 0, flash: 0, recoil: 0, tintable: [main, dark] };
 }
 
 // A chunky toy blaster: orange body, teal barrel, bubbly purple tank, yellow tip.

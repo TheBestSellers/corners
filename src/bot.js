@@ -1,15 +1,16 @@
 // bot.js — the training dummy. It produces the same `cmd` a human client sends,
 // so bots and real players go through the exact same simulation code.
-import { forwardOf, rightOf, playerCenter, muzzlePos, raycastLevel, vec } from './sim.js';
+import { forwardOf, rightOf, playerCenter, muzzlePos, raycastLevel, ballisticDir, vec } from './sim.js';
 
 export function createBotBrain(home) {
-  return { home, phase: Math.random() * 10, jumpT: 2 + Math.random() * 3, shootT: 1.5, burst: 0 };
+  return { home, phase: Math.random() * 10, jumpT: 2 + Math.random() * 3, shootT: 1.5, burst: 0, gap: 0 };
 }
 
 export function botCommand(world, bot, brain, target, opts, dt) {
-  const cmd = { mx: 0, mz: 0, jump: false, fire: false, yaw: bot.yaw, pitch: bot.pitch };
+  const cmd = { mx: 0, mz: 0, jump: false, fire: false, firePressed: false, block: false, yaw: bot.yaw, pitch: bot.pitch };
   if (bot.dead) return cmd;
   brain.phase += dt;
+  const st = bot.stats;
 
   const tgtAlive = target && !target.dead;
   if (tgtAlive) {
@@ -34,29 +35,38 @@ export function botCommand(world, bot, brain, target, opts, dt) {
       cmd.mz = vec.dot(n, forwardOf(cmd.yaw));
       cmd.mx = vec.dot(n, rightOf(cmd.yaw));
     }
-    if ((brain.jumpT -= dt) <= 0) { cmd.jump = true; brain.jumpT = 2 + Math.random() * 3; }
+    if ((brain.jumpT -= dt) <= 0) { cmd.jump = cmd.jumpPressed = true; brain.jumpT = 2 + Math.random() * 3; }
+  }
+
+  // block when an enemy bullet is about to arrive
+  if (opts.block && bot.blockCd <= 0) {
+    const c = playerCenter(bot);
+    for (const b of world.bullets) {
+      if (b.owner === bot.id) continue;
+      const rel = vec.sub(c, b.pos);
+      const dist = vec.len(rel);
+      const closing = vec.dot(rel, b.vel) / (dist || 1);
+      if (closing > 0 && dist / closing < 0.18) { cmd.block = Math.random() < 0.6; break; }
+    }
   }
 
   if (opts.shoot && tgtAlive) {
     brain.shootT -= dt;
+    brain.gap -= dt;
     const from = muzzlePos(bot);
-    const to = vec.sub(playerCenter(target), from);
-    const dist = vec.len(to);
-    const blocked = raycastLevel(from, vec.norm(to), dist);
-    if (!blocked && brain.shootT <= 0) {
-      brain.burst = 3;
-      brain.shootT = 1.8 + Math.random();
+    const goal = playerCenter(target);
+    const blocked = raycastLevel(from, vec.norm(vec.sub(goal, from)), vec.len(vec.sub(goal, from)));
+    if (!blocked && brain.shootT <= 0 && bot.reloadT <= 0) {
+      brain.burst = st.auto ? 8 : st.mag;
+      brain.shootT = 2.2 + Math.random();
     }
-    if (brain.burst > 0 && bot.fireT <= 0) {
-      const spread = 0.05 + dist * 0.003;
-      const aim = vec.norm([
-        to[0] / dist + (Math.random() - 0.5) * spread * 2,
-        to[1] / dist + (Math.random() - 0.5) * spread * 2,
-        to[2] / dist + (Math.random() - 0.5) * spread * 2,
-      ]);
-      cmd.fire = true;
-      cmd.aim = aim;
+    if (brain.burst > 0 && bot.fireT <= 0 && brain.gap <= 0 && bot.reloadT <= 0) {
+      const dir = ballisticDir(from, goal, st.bulletSpeed, st.bulletGravity);
+      const spread = 0.04;
+      cmd.aim = vec.norm(dir.map((v) => v + (Math.random() - 0.5) * spread * 2));
+      cmd.fire = cmd.firePressed = true;
       brain.burst--;
+      brain.gap = st.auto ? 0 : 0.45;
     }
   }
   return cmd;

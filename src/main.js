@@ -17,12 +17,12 @@ const ME = 'you', DUMMY = 'dummy';
 addPlayer(world, ME, { name: 'You', color: '#ff5d73', spawn: 0 });
 addPlayer(world, DUMMY, { name: 'Dummy', color: '#4f8cff', bot: true, spawn: 1 });
 const brain = createBotBrain([0, 0, -17]);
-const botOpts = { move: true, shoot: true };
+const botOpts = { move: true, shoot: true, block: false };
 
 // ---------- input ----------
 const keys = new Set();
 const view = { yaw: 0, pitch: 0 };
-let mouseDown = false, jumpQueued = false, locked = false, started = false;
+let mouseDown = false, jumpQueued = false, fireQueued = false, blockQueued = false, locked = false, started = false;
 const SENS = 0.0024;
 
 addEventListener('keydown', (e) => {
@@ -31,14 +31,21 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') { jumpQueued = true; e.preventDefault(); }
   if (e.code === 'KeyV') R.firstPerson = !R.firstPerson;
   if (e.code === 'KeyF') { botOpts.shoot = !botOpts.shoot; toast(`Dummy shooting ${botOpts.shoot ? 'on' : 'off'}`); }
+  if (e.code === 'KeyQ') blockQueued = true;
+  if (e.code === 'KeyB') { botOpts.block = !botOpts.block; toast(`Dummy blocking ${botOpts.block ? 'on' : 'off'}`); }
   if (e.code === 'KeyM') { botOpts.move = !botOpts.move; toast(`Dummy moving ${botOpts.move ? 'on' : 'off'}`); }
   if (e.code === 'KeyK') { const me = world.players.get(ME); if (!me.dead) kill(world, me, ME); }
   if (e.code === 'KeyH') $('help').classList.toggle('hide');
   const me = world.players.get(ME);
-  if (me.awaitingUpgrade && /^Digit[1-4]$/.test(e.code)) pick(UPGRADES[+e.code.slice(5) - 1].id);
+  if (me.awaitingUpgrade && /^Digit[1-9]$/.test(e.code) && me.offer[+e.code.slice(5) - 1]) pick(me.offer[+e.code.slice(5) - 1]);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('mousedown', (e) => { if (e.button === 0 && locked) mouseDown = true; });
+addEventListener('mousedown', (e) => {
+  if (!locked) return;
+  if (e.button === 0) { mouseDown = true; fireQueued = true; }
+  if (e.button === 2) blockQueued = true;
+});
+addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; });
 addEventListener('blur', () => { keys.clear(); mouseDown = false; });
 addEventListener('mousemove', (e) => {
@@ -89,13 +96,16 @@ function localCommand(me) {
     mz: k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown'),
     mx: k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft'),
     jump: jumpQueued || keys.has('Space'),
+    jumpPressed: jumpQueued,
     fire: mouseDown && locked,
+    firePressed: fireQueued && locked,
+    block: blockQueued,
     reload: keys.has('KeyR'),
     yaw: view.yaw,
     pitch: view.pitch,
   };
-  if (cmd.fire) cmd.aim = aimDir(me);
-  jumpQueued = false;
+  if (cmd.fire || cmd.firePressed) cmd.aim = aimDir(me);
+  jumpQueued = fireQueued = blockQueued = false;
   return cmd;
 }
 
@@ -151,6 +161,8 @@ function handleEvent(e) {
     case 'explosion': sound.boom(near(e.pos)); break;
     case 'bounce': sound.bounce(near(e.pos)); break;
     case 'jump': if (e.id === ME) sound.jump(); break;
+    case 'block': if (e.id === ME) sound.block(); break;
+    case 'deflect': sound.deflect(near(e.pos)); if (e.id === ME) toast('Blocked! Sent it back.'); break;
     case 'reload': if (e.id === ME) sound.reload(); break;
     case 'death':
       sound.death();
@@ -170,7 +182,7 @@ function onMyDeath(e) {
   const me = world.players.get(ME);
   const how = e.by === ME ? (me.pos[1] < -10 ? 'You fell off the world.' : 'You splatted yourself.') : 'The dummy got you.';
   $('death-why').textContent = how;
-  $('cards').innerHTML = UPGRADES.map((u, i) => {
+  $('cards').innerHTML = me.offer.map((id) => UPGRADE_BY_ID[id]).map((u, i) => {
     const n = me.upgrades[u.id] || 0;
     return `<button class="card" data-id="${u.id}" style="--c:${u.color}">
       <span class="key">${i + 1}</span>
@@ -193,14 +205,17 @@ function updateOverlay() {
   $('start-btn').textContent = started ? 'Click to resume' : 'Click to play';
 }
 
-const hud = { hp: $('hp-fill'), hpText: $('hp-text'), ammo: $('ammo'), score: $('score'), ups: $('ups'), tag: $('tag'), tagFill: $('tag-fill'), tagUps: $('tag-ups'), reload: $('reload'), mode: $('mode') };
+const hud = { hp: $('hp-fill'), hpText: $('hp-text'), ammo: $('ammo'), score: $('score'), ups: $('ups'), tag: $('tag'), tagFill: $('tag-fill'), tagUps: $('tag-ups'), reload: $('reload'), mode: $('mode'), block: $('block-fill'), blockBox: $('block-box') };
 let lastUps = '', lastTagUps = '';
 function drawHud(me, dummy, dt) {
   const st = me.stats;
   hud.hp.style.width = `${(Math.max(0, me.hp) / st.maxHp) * 100}%`;
   hud.hp.classList.toggle('poison', me.dots.length > 0);
   hud.hpText.textContent = `${Math.ceil(Math.max(0, me.hp))} / ${st.maxHp}`;
-  hud.ammo.textContent = me.reloadT > 0 ? 'Reloading' : `${me.ammo} / ${st.mag}`;
+  hud.ammo.textContent = me.reloadT > 0 ? 'Reloading' : st.mag <= 6 ? '●'.repeat(me.ammo) + '○'.repeat(st.mag - me.ammo) : `${me.ammo} / ${st.mag}`;
+  hud.block.style.width = `${(1 - me.blockCd / st.blockCooldown) * 100}%`;
+  hud.blockBox.classList.toggle('ready', me.blockCd <= 0);
+  hud.blockBox.classList.toggle('on', me.blockT > 0);
   hud.reload.style.width = me.reloadT > 0 ? `${(1 - me.reloadT / st.reload) * 100}%` : '0%';
   hud.score.textContent = `You ${me.kills}  ·  Dummy ${dummy.kills}`;
   hud.mode.textContent = R.firstPerson ? 'First person (V)' : 'Third person (V)';

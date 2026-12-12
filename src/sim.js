@@ -2,14 +2,15 @@
 // The same module can later run inside a Cloudflare Durable Object as the authoritative server;
 // clients would then send `cmd` objects and receive snapshots of `world`.
 import { LEVEL, SPAWNS, KILL_Y } from './level.js';
-import { UPGRADES, computeStats } from './upgrades.js';
+import { UPGRADES, OFFER_SIZE, computeStats } from './upgrades.js';
 
 export const TICK = 1 / 60;
 const GRAV = -28;
 const MOVE = 7.5;
 const JUMP = 11;
-const HALF_W = 0.4;
-const HEIGHT = 1.9;
+const HALF_W = 0.45;
+export const HEIGHT = 1.6;
+const BULLET_R = 0.12;
 
 // ---------- small vector helpers ----------
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -25,6 +26,19 @@ export const rightOf = (yaw) => [Math.cos(yaw), 0, -Math.sin(yaw)];
 export const lookDir = (yaw, pitch) => [
   -Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch),
 ];
+
+// Direction to launch a projectile at `speed` under gravity `g` (positive number) so it lands on `to`.
+// Uses the flatter arc; if the target is out of range, throws at 45 degrees toward it.
+export function ballisticDir(from, to, speed, g) {
+  const d = sub(to, from);
+  const h = Math.hypot(d[0], d[2]);
+  const flat = h > 1e-6 ? [d[0] / h, 0, d[2] / h] : [0, 0, -1];
+  if (g < 1e-6) return norm(d);
+  const v2 = speed * speed;
+  const disc = v2 * v2 - g * (g * h * h + 2 * d[1] * v2);
+  const ang = disc < 0 ? Math.PI / 4 : Math.atan((v2 - Math.sqrt(disc)) / (g * h));
+  return norm([flat[0] * Math.cos(ang), Math.sin(ang), flat[2] * Math.cos(ang)]);
+}
 
 // Ray vs axis-aligned box (slab method). Returns {t, n} for the entry hit, or null.
 export function rayBox(o, d, maxT, min, max) {
@@ -55,17 +69,17 @@ export function raycastLevel(o, d, maxT) {
   return best;
 }
 
-export function playerBox(p) {
-  const s = p.stats.scale, hw = HALF_W * s;
-  return { min: [p.pos[0] - hw, p.pos[1], p.pos[2] - hw], max: [p.pos[0] + hw, p.pos[1] + HEIGHT * s, p.pos[2] + hw] };
+export function playerBox(p, pad = 0) {
+  const s = p.stats.scale, hw = HALF_W * s + pad;
+  return { min: [p.pos[0] - hw, p.pos[1] - pad, p.pos[2] - hw], max: [p.pos[0] + hw, p.pos[1] + HEIGHT * s + pad, p.pos[2] + hw] };
 }
-export function playerCenter(p) { return [p.pos[0], p.pos[1] + HEIGHT * p.stats.scale * 0.55, p.pos[2]]; }
-export function eyePos(p) { return [p.pos[0], p.pos[1] + 1.65 * p.stats.scale, p.pos[2]]; }
+export function playerCenter(p) { return [p.pos[0], p.pos[1] + 1.15 * p.stats.scale, p.pos[2]]; }
+export function eyePos(p) { return [p.pos[0], p.pos[1] + 1.35 * p.stats.scale, p.pos[2]]; }
 
 // Gun tip, matching the character model (right shoulder + arm/gun length along the aim).
 export function muzzlePos(p) {
   const s = p.stats.scale;
-  const shoulder = add(add(p.pos, mul(rightOf(p.yaw), 0.52 * s)), [0, 1.35 * s, 0]);
+  const shoulder = add(add(p.pos, mul(rightOf(p.yaw), 0.5 * s)), [0, 1.2 * s, 0]);
   return add(shoulder, mul(lookDir(p.yaw, p.pitch), 1.1 * s));
 }
 
@@ -78,9 +92,10 @@ export function addPlayer(world, id, { name, color, bot = false, spawn = 0 }) {
   const p = {
     id, name, color, bot, spawn,
     pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, pitch: 0,
-    onGround: false, upgrades: {}, stats: computeStats({}),
-    hp: 100, ammo: 10, fireT: 0, reloadT: 0,
-    dead: false, awaitingUpgrade: false, botPickT: 0,
+    onGround: false, airJumps: 0, upgrades: {}, stats: computeStats({}),
+    hp: 100, ammo: 3, fireT: 0, fireBuf: 0, reloadT: 0,
+    blockT: 0, blockCd: 0,
+    dead: false, awaitingUpgrade: false, offer: [], botPickT: 0,
     dots: [], kills: 0, deaths: 0, moving: 0,
   };
   world.players.set(id, p);
@@ -98,15 +113,27 @@ function respawn(world, p) {
   p.hp = p.stats.maxHp;
   p.ammo = p.stats.mag;
   p.reloadT = 0;
+  p.blockT = 0;
+  p.blockCd = 0;
   p.dead = false;
   p.awaitingUpgrade = false;
+  p.offer = [];
   p.dots = [];
   world.events.push({ type: 'spawn', id: p.id, pos: [...p.pos] });
 }
 
+function makeOffer() {
+  const pool = UPGRADES.map((u) => u.id);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, OFFER_SIZE);
+}
+
 export function chooseUpgrade(world, id, upId) {
   const p = world.players.get(id);
-  if (!p || !p.dead || !p.awaitingUpgrade || !UPGRADES.some((u) => u.id === upId)) return false;
+  if (!p || !p.dead || !p.awaitingUpgrade || !p.offer.includes(upId)) return false;
   p.upgrades[upId] = (p.upgrades[upId] || 0) + 1;
   world.events.push({ type: 'upgrade', id, upgrade: upId });
   respawn(world, p);
@@ -129,6 +156,7 @@ export function kill(world, p, byId) {
   p.dead = true;
   p.hp = 0;
   p.awaitingUpgrade = true;
+  p.offer = makeOffer();
   p.deaths++;
   p.dots = [];
   p.botPickT = 1.6;
@@ -137,13 +165,13 @@ export function kill(world, p, byId) {
   world.events.push({ type: 'death', id: p.id, by: byId, pos: [...p.pos], vel: [...p.vel] });
 }
 
-// cmd = { mx, mz, jump, fire, reload, yaw, pitch, aim:[x,y,z] (unit vector) }
+// cmd = { mx, mz, jump, fire (held), firePressed, block, reload, yaw, pitch, aim:[x,y,z] unit vector }
 export function step(world, cmds, dt = TICK) {
   world.time += dt;
   for (const p of world.players.values()) {
     if (p.dead) {
       if (p.bot && p.awaitingUpgrade && (p.botPickT -= dt) <= 0) {
-        chooseUpgrade(world, p.id, UPGRADES[Math.floor(Math.random() * UPGRADES.length)].id);
+        chooseUpgrade(world, p.id, p.offer[Math.floor(Math.random() * p.offer.length)]);
       }
       continue;
     }
@@ -153,6 +181,7 @@ export function step(world, cmds, dt = TICK) {
 }
 
 function stepPlayer(world, p, cmd, dt) {
+  const st = p.stats;
   if (cmd.yaw !== undefined) p.yaw = cmd.yaw;
   if (cmd.pitch !== undefined) p.pitch = Math.max(-1.45, Math.min(1.45, cmd.pitch));
 
@@ -164,7 +193,11 @@ function stepPlayer(world, p, cmd, dt) {
   const k = Math.min(1, (p.onGround ? 14 : 3) * dt);
   p.vel[0] += (wish[0] * MOVE - p.vel[0]) * k;
   p.vel[2] += (wish[2] * MOVE - p.vel[2]) * k;
-  if (cmd.jump && p.onGround) { p.vel[1] = JUMP; p.onGround = false; world.events.push({ type: 'jump', id: p.id }); }
+  if (p.onGround) p.airJumps = st.airJumps;
+  if (cmd.jump) {
+    if (p.onGround) { p.vel[1] = JUMP; p.onGround = false; world.events.push({ type: 'jump', id: p.id }); }
+    else if (cmd.jumpPressed && p.airJumps > 0) { p.airJumps--; p.vel[1] = JUMP * 0.9; world.events.push({ type: 'jump', id: p.id, air: true }); }
+  }
   p.vel[1] += GRAV * dt;
   moveAndCollide(p, dt);
   p.moving = Math.hypot(p.vel[0], p.vel[2]);
@@ -180,9 +213,18 @@ function stepPlayer(world, p, cmd, dt) {
   }
   p.dots = p.dots.filter((d) => d.t > 0);
 
-  // weapon
-  const st = p.stats;
+  // block
+  p.blockT = Math.max(0, p.blockT - dt);
+  p.blockCd = Math.max(0, p.blockCd - dt);
+  if (cmd.block && p.blockCd <= 0) {
+    p.blockT = st.blockTime;
+    p.blockCd = st.blockCooldown;
+    world.events.push({ type: 'block', id: p.id });
+  }
+
+  // weapon: semi-auto (one shot per click) unless you have Machine Gun
   p.fireT -= dt;
+  p.fireBuf = cmd.firePressed ? 0.2 : Math.max(0, p.fireBuf - dt);
   if (p.reloadT > 0) {
     p.reloadT -= dt;
     if (p.reloadT <= 0) { p.reloadT = 0; p.ammo = st.mag; }
@@ -190,21 +232,37 @@ function stepPlayer(world, p, cmd, dt) {
     p.reloadT = st.reload;
     world.events.push({ type: 'reload', id: p.id });
   }
-  if (cmd.fire && p.fireT <= 0 && p.reloadT <= 0 && p.ammo > 0) {
+  const wantFire = st.auto ? cmd.fire || p.fireBuf > 0 : p.fireBuf > 0;
+  if (wantFire && p.fireT <= 0 && p.reloadT <= 0 && p.ammo > 0) {
     p.fireT = st.fireInterval;
+    p.fireBuf = 0;
     p.ammo--;
-    const dir = cmd.aim ? norm(cmd.aim) : lookDir(p.yaw, p.pitch);
+    const aim = cmd.aim ? norm(cmd.aim) : lookDir(p.yaw, p.pitch);
     const pos = muzzlePos(p);
-    world.bullets.push({
-      id: world.nextBullet++, owner: p.id, pos, vel: mul(dir, st.bulletSpeed), life: 2.5,
-      bounces: st.bounces, dmg: st.bulletDmg,
-      explodeRadius: st.explodeRadius, explodeDmg: st.explodeDmg,
-      poisonDps: st.poisonDps, poisonTime: st.poisonTime,
-      kind: st.explodeRadius ? 'explosive' : st.poisonDps ? 'parasite' : st.bounces ? 'bouncy' : 'plain',
-    });
+    for (let i = 0; i < st.pellets; i++) {
+      let dir = aim;
+      if (st.pellets > 1) {
+        const rr = rightOf(p.yaw);
+        const off = (i - (st.pellets - 1) / 2) * st.spread;
+        dir = norm(add(add(aim, mul(rr, off)), [0, (Math.random() - 0.5) * st.spread, 0]));
+      }
+      spawnBullet(world, p, pos, dir);
+    }
     world.events.push({ type: 'shot', id: p.id, pos });
     if (p.ammo === 0) { p.reloadT = st.reload; world.events.push({ type: 'reload', id: p.id }); }
   }
+}
+
+function spawnBullet(world, p, pos, dir) {
+  const st = p.stats;
+  world.bullets.push({
+    id: world.nextBullet++, owner: p.id, pos: [...pos], vel: mul(dir, st.bulletSpeed), age: 0, life: 4,
+    speed: st.bulletSpeed, gravity: st.bulletGravity, size: st.bulletSize,
+    bounces: st.bounces, dmg: st.bulletDmg, grow: st.grow, homing: st.homing,
+    explodeRadius: st.explodeRadius, explodeDmg: st.explodeDmg,
+    poisonDps: st.poisonDps, poisonTime: st.poisonTime,
+    kind: st.explodeRadius ? 'explosive' : st.poisonDps ? 'parasite' : st.grow ? 'grow' : st.bounces ? 'bouncy' : 'plain',
+  });
 }
 
 function moveAndCollide(p, dt) {
@@ -234,7 +292,7 @@ function moveAndCollide(p, dt) {
 function explode(world, b, at) {
   world.events.push({ type: 'explosion', pos: at, r: b.explodeRadius, owner: b.owner });
   for (const t of world.players.values()) {
-    if (t.dead || t.id === b.owner) continue;
+    if (t.dead || t.id === b.owner || t.blockT > 0) continue;
     const c = playerCenter(t);
     const d = len(sub(c, at));
     if (d > b.explodeRadius + 0.5 * t.stats.scale) continue;
@@ -245,27 +303,67 @@ function explode(world, b, at) {
   }
 }
 
+// Blocked: the bullet now belongs to the blocker and is thrown back on an arc that lands on the shooter.
+function deflect(world, b, blocker, at) {
+  const src = world.players.get(b.owner);
+  const from = add(at, mul(norm(sub(at, playerCenter(blocker))), 0.3));
+  const speed = Math.max(b.speed, len(b.vel));
+  let dir;
+  if (src && !src.dead) dir = ballisticDir(from, playerCenter(src), speed, b.gravity);
+  else dir = norm(mul(b.vel, -1));
+  b.owner = blocker.id;
+  b.pos = from;
+  b.vel = mul(dir, speed);
+  world.events.push({ type: 'deflect', id: blocker.id, pos: at });
+}
+
+const bulletRadius = (b) => BULLET_R * b.size * (1 + b.grow * b.age);
+export const bulletDamage = (b) => b.dmg * (1 + b.grow * b.age);
+
 function stepBullets(world, dt) {
   const keep = [];
   for (const b of world.bullets) {
     b.life -= dt;
+    b.age += dt;
+    b.vel[1] -= b.gravity * dt;
+    if (b.homing) {
+      let best = null, bd = 30;
+      for (const p of world.players.values()) {
+        if (p.dead || p.id === b.owner) continue;
+        const d = len(sub(playerCenter(p), b.pos));
+        if (d < bd) { bd = d; best = p; }
+      }
+      if (best) {
+        const sp = len(b.vel);
+        const want = norm(sub(playerCenter(best), b.pos));
+        const cur = norm(b.vel);
+        const k = Math.min(1, b.homing * dt);
+        b.vel = mul(norm(add(mul(cur, 1 - k), mul(want, k))), sp);
+      }
+    }
     let remaining = len(b.vel) * dt;
     let alive = b.life > 0;
     let guard = 3;
     while (alive && remaining > 1e-4 && guard-- > 0) {
       const dir = norm(b.vel);
-      // nearest player hit
+      const rad = bulletRadius(b);
+      // nearest player hit (box grown by bullet radius)
       let hitP = null, tP = remaining;
       for (const p of world.players.values()) {
         if (p.dead || p.id === b.owner) continue;
-        const bx = playerBox(p);
+        const bx = playerBox(p, rad);
         const h = rayBox(b.pos, dir, remaining, bx.min, bx.max);
         if (h && h.t < tP) { tP = h.t; hitP = p; }
       }
       const hitW = raycastLevel(b.pos, dir, remaining);
       if (hitP && (!hitW || tP <= hitW.t)) {
         const at = add(b.pos, mul(dir, tP));
-        damage(world, hitP, b.dmg, b.owner, { pos: at });
+        if (hitP.blockT > 0) {
+          deflect(world, b, hitP, at);
+          remaining = 0;
+          continue;
+        }
+        damage(world, hitP, bulletDamage(b), b.owner, { pos: at });
         if (b.poisonDps && !hitP.dead) hitP.dots.push({ src: b.owner, dps: b.poisonDps, t: b.poisonTime });
         if (b.explodeRadius) explode(world, b, at);
         alive = false;

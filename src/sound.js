@@ -43,5 +43,7 @@ export class Sound {
   bounce(v = 1) { this.tone({ f: 600, f2: 1200, t: 0.06, type: 'sine', v: 0.08 * v }); }
   jump() { this.tone({ f: 300, f2: 600, t: 0.12, type: 'sine', v: 0.08 }); }
   reload() { this.tone({ f: 500, f2: 700, t: 0.06, type: 'triangle', v: 0.06 }); }
+  block() { this.tone({ f: 700, f2: 1400, t: 0.12, type: 'sine', v: 0.1 }); }
+  deflect(v = 1) { this.tone({ f: 1800, f2: 600, t: 0.15, type: 'triangle', v: 0.15 * v }); }
   death() { this.tone({ f: 500, f2: 60, t: 0.5, type: 'square', v: 0.1 }); }
 }
