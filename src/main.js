@@ -7,6 +7,7 @@ import { createWorld, addPlayer, step, chooseUpgrade, kill, TICK, LOSSES_PER_POW
 import { createBotBrain, botCommand } from './bot.js';
 import { UPGRADES, UPGRADE_BY_ID } from './upgrades.js';
 import { Sound } from './sound.js';
+import { rayProps } from './props.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
@@ -78,6 +79,8 @@ function aimDir(me) {
   let t = 200;
   const w = raycastLevel(o, d, t);
   if (w) t = w.t;
+  const pr = rayProps(world, o, d, t);
+  if (pr) t = pr.t;
   for (const p of world.players.values()) {
     if (p.id === ME || p.dead) continue;
     const b = playerBox(p);
@@ -166,8 +169,9 @@ function handleEvent(e) {
       break;
     case 'teleport': if (e.id === ME) sound.jump(); break;
     case 'blockwave': sound.boom(0.5); break;
-    case 'columnTip': sound.creak(near(e.pos)); break;
-    case 'columnLand': sound.boom(near(e.pos) * 0.8); break;
+    case 'wallHit': sound.bounce(near(e.pos)); break;
+    case 'wallBreak': sound.boom(near(e.pos)); break;
+    case 'crush': sound.hurt(); break;
     case 'pinHit': if (e.id !== undefined) sound.hit(); break;
     case 'pinBreak': sound.snap(); toast('Pin snapped! Wrecking ball incoming'); break;
     case 'ballHit': sound.boom(near(e.pos) * 0.6); break;

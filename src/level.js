@@ -13,7 +13,10 @@ const PLUM = { top: '#b98cff', side: '#6f55a8' };
 const WALL = { top: '#fff1d6', side: '#ff9f6b' };
 
 const B = (c, s, look) => ({ c, s, ...look });
-const crate = (x, y, z) => B([x, y + 0.6, z], [1.2, 1.2, 1.2], CRATE);
+// crates are loose physics props; they're listed with the boxes for convenience and split out below
+const crate = (x, y, z) => ({ type: 'crate', pos: [x, y, z] });
+// breakable wall (50 HP): centre and size
+const wall = (c, s, color = '#ffd8a8') => ({ c, s, color });
 // physics props (see props.js)
 const col = (x, y, z, h = 4) => ({ type: 'column', pos: [x, y, z], w: 1, h });
 // wrecking ball: hangs from `anchor`, its lowest point at height `low`, held aside at `start` radians
@@ -45,8 +48,8 @@ const LEVELS_RAW = [
       B([6.5, 0.95, -3], [3, 0.6, 3], BERRY),
       B([-12, 0.2, -3], [5, 1, 6], GRASS),
       B([12, 0.2, -3], [5, 1, 6], GRASS),
-      B([-5.5, 3.2, -12.5], [3, 0.6, 3], BERRY),
-      B([5.5, 3.2, -12.5], [3, 0.6, 3], BERRY),
+      B([-5.5, 3.2, -14], [3, 0.6, 3], BERRY),
+      B([5.5, 3.2, -14], [3, 0.6, 3], BERRY),
       B([0, 5.2, -9], [3, 0.6, 3], SKY),
       B([-9.5, 1.8, -10], [2, 0.6, 2], STONE),
       B([9.5, 1.8, -10], [2, 0.6, 2], STONE),
@@ -55,6 +58,7 @@ const LEVELS_RAW = [
       crate(-3.5, 0, 6.5), crate(3.5, 0, 6.5), crate(-2.5, 0, -13), crate(2.5, 0, -13), crate(3, 0, -0.5),
     ],
     props: [col(-3, 0, 0), col(3, 0, -6.5), col(-4, 0, -15), ball([0, 9, -11.2], 1.4, 'x', 1.1)],
+    walls: [wall([0, 1.25, 1.3], [3.5, 2.5, 0.5]), wall([0, 1.25, -14.2], [4, 2.5, 0.5])],
   },
   {
     name: 'Twin Towers', sky: '#ffb99a',
@@ -74,6 +78,7 @@ const LEVELS_RAW = [
       crate(-2.5, 2, 10), crate(2.5, 2, 10), crate(-2.5, 2, -10), crate(2.5, 2, -10),
     ],
     props: [col(-1.6, 0, 3), col(1.6, 0, -4.5), col(-2.8, 2, 13.5, 3.5), col(2.8, 2, -13.5, 3.5), ball([0, 9, -2.5], 1.4, 'x', -1.1)],
+    walls: [wall([0, 3.25, 8.6], [3, 2.5, 0.5]), wall([0, 3.25, -8.6], [3, 2.5, 0.5])],
   },
   {
     name: 'Stepping Stones', sky: '#a8f0d8',
@@ -90,6 +95,7 @@ const LEVELS_RAW = [
       return out;
     })(),
     props: [col(-4, 0, 16), col(4, 0, -16), ball([0, 10, 0], 3.2, 'x', 1.1)],
+    walls: [wall([0, 1.25, 15.6], [4, 2.5, 0.5]), wall([0, 1.25, -15.6], [4, 2.5, 0.5])],
   },
   {
     name: 'Bounce Box', sky: '#c9b8ff',
@@ -100,7 +106,6 @@ const LEVELS_RAW = [
       B([-12.5, 2, 0], [1, 4, 37], WALL),
       B([0, 2, 18.5], [26, 4, 1], WALL),
       B([0, 2, -18.5], [26, 4, 1], WALL),
-      B([0, 1.25, 0], [8, 2.5, 1], WALL),
       B([-6, 1, 8], [2, 2, 2], STONE), B([6, 1, 8], [2, 2, 2], STONE),
       B([-6, 1, -8], [2, 2, 2], STONE), B([6, 1, -8], [2, 2, 2], STONE),
       B([-10, 1.5, 0], [3, 0.5, 10], SKY), B([10, 1.5, 0], [3, 0.5, 10], SKY),
@@ -108,6 +113,7 @@ const LEVELS_RAW = [
       B([0, 3.2, 0], [3, 0.4, 3], SUN),
     ],
     props: [col(-8, 0, 12), col(8, 0, -12), col(-3, 0, -4), col(3, 0, 4), ball([0, 9, 8], 1.4, 'x', 1.1), ball([0, 9, -8], 1.4, 'x', -1.1)],
+    walls: [wall([0, 1.25, 0], [8, 2.5, 1], '#fff1d6'), wall([-6, 1.25, 13], [4, 2.5, 0.5]), wall([6, 1.25, -13], [4, 2.5, 0.5])],
   },
   {
     name: 'Ring Around', sky: '#ffe39a',
@@ -125,6 +131,7 @@ const LEVELS_RAW = [
       return out;
     })(),
     props: [col(7.8, 0.8, 7.8), col(-7.8, 0.8, -7.8), col(7.8, 0.8, -7.8, 3), col(-7.8, 0.8, 7.8, 3), ball([0, 10, 0], 3.4, 'z', 1.1)],
+    walls: [wall([0, 1.25, 8.6], [3, 2.5, 0.5]), wall([0, 1.25, -8.6], [3, 2.5, 0.5])],
   },
 ];
 
@@ -135,9 +142,11 @@ const withBounds = (b, i) => ({
 });
 
 export const LEVELS = LEVELS_RAW.map((l) => {
-  const props = l.props || [];
+  const crates = l.boxes.filter((b) => b.type === 'crate');
+  const props = (l.props || []).concat(crates);
   const beams = props.filter((p) => p.type === 'ball').map(beamFor);
-  return { ...l, props, boxes: l.boxes.concat(beams).map(withBounds) };
+  const boxes = l.boxes.filter((b) => b.type !== 'crate').concat(beams);
+  return { ...l, props, walls: l.walls || [], boxes: boxes.map(withBounds) };
 });
 
 export let LEVEL_INDEX = 0;

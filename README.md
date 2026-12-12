@@ -20,7 +20,7 @@ F / M / B toggle dummy shooting / moving / blocking, K self-destruct (to test th
 ## Rules
 
 - A round ends when only one player is left standing. The next round starts on a random different level (5 levels in `src/level.js`).
-- Levels have physics props: columns that tip over when shot or blasted (crushing anyone underneath), and wrecking balls held by a 10 HP pin that swing through the level once the pin is shot.
+- Levels have real physics props (cannon-es): columns and crates that get knocked around and tip over edges, breakable walls (50 HP, cracks show damage), and wrecking balls held by a 10 HP pin that swing through the level once the pin is shot. Players shove props by walking into them, and heavy things moving fast hurt.
 - Every 2 rounds you lose, you're offered 5 random powers and pick one. Powers stack.
 - Bullets have gravity and arc, so aim above far targets.
 - Semi-auto: one shot per click, 3 shots, then an automatic reload. Machine Gun is the only way to hold-to-fire.
@@ -39,13 +39,14 @@ The full list with every stat line is in `src/upgrades.js`. Each card is data (`
 |---|---|
 | `src/sim.js` | The whole game simulation: movement, collision, bullets, damage, death, upgrades. No three.js and no DOM. |
 | `src/level.js` | Level boxes, spawn points and props (data only). |
-| `src/props.js` | Tipping columns and wrecking balls (runs inside the sim). |
+| `src/props.js` | Physics props: columns, crates, breakable walls, wrecking balls (cannon-es, runs inside the sim). |
 | `src/upgrades.js` | Power list and stat math. |
 | `src/bot.js` | Training dummy. Produces the same input command a human sends. |
 | `src/render.js` | three.js scene, characters, effects. Reads sim state, never writes it. |
 | `src/main.js` | Input, fixed 60 Hz loop, HUD. |
 | `src/sound.js` | Synthesized sound effects. |
 | `vendor/three.module.min.js` | three.js r170 (MIT). |
+| `vendor/cannon-es.js` | cannon-es 0.20 physics (MIT). |
 
 ## Path to online multiplayer
 

@@ -3,7 +3,7 @@
 import { forwardOf, rightOf, playerCenter, muzzlePos, raycastLevel, ballisticDir, vec } from './sim.js';
 
 export function createBotBrain(home) {
-  return { home, phase: Math.random() * 10, jumpT: 2 + Math.random() * 3, shootT: 1.5, burst: 0, gap: 0 };
+  return { home, phase: Math.random() * 10, jumpT: 2 + Math.random() * 3, shootT: 3, burst: 0, gap: 0 };
 }
 
 export function botCommand(world, bot, brain, target, opts, dt) {
@@ -57,8 +57,9 @@ export function botCommand(world, bot, brain, target, opts, dt) {
     const goal = playerCenter(target);
     const blocked = raycastLevel(from, vec.norm(vec.sub(goal, from)), vec.len(vec.sub(goal, from)));
     if (!blocked && brain.shootT <= 0 && bot.reloadT <= 0) {
-      brain.burst = st.auto ? 8 : st.mag;
-      brain.shootT = 2.2 + Math.random();
+      // the dummy only takes the odd shot so you have time to play around
+      brain.burst = st.auto ? 4 : 1;
+      brain.shootT = 4 + Math.random() * 3;
     }
     if (brain.burst > 0 && bot.fireT <= 0 && brain.gap <= 0 && bot.reloadT <= 0) {
       const dir = ballisticDir(from, goal, st.bulletSpeed, st.bulletGravity);

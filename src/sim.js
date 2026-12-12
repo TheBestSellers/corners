@@ -91,7 +91,7 @@ export function createWorld() {
     time: 0, players: new Map(), bullets: [], events: [], nextBullet: 1,
     // round flow: 'playing' -> 'roundOver' (short pause) -> 'picking' (if anyone earned a power) -> next round
     phase: 'playing', phaseT: 0, round: 1, level: LEVEL_INDEX, lastWinner: null,
-    props: createProps(LEVELS[LEVEL_INDEX].props),
+    props: createProps(LEVELS[LEVEL_INDEX]),
   };
 }
 
@@ -177,7 +177,7 @@ function startRound(world) {
   world.level = next;
   world.round++;
   world.bullets = [];
-  world.props = createProps(LEVELS[next].props);
+  world.props = createProps(LEVELS[next]);
   world.phase = 'playing';
   for (const p of world.players.values()) respawn(world, p);
   world.events.push({ type: 'roundStart', round: world.round, level: next });
@@ -398,6 +398,8 @@ function moveAndCollide(p, dt, solids) {
       const min = [p.pos[0] - hw, p.pos[1], p.pos[2] - hw];
       const max = [p.pos[0] + hw, p.pos[1] + h, p.pos[2] + hw];
       if (min[0] >= b.max[0] || max[0] <= b.min[0] || min[1] >= b.max[1] || max[1] <= b.min[1] || min[2] >= b.max[2] || max[2] <= b.min[2]) continue;
+      // loose physics props: you can land on them, and walking into them shoves them instead of stopping you
+      if (b.yOnly && (axis !== 1 || dv > 0 || p.pos[1] - dv < b.max[1] - 0.3)) continue;
       if (axis === 1) {
         if (dv < 0) { p.pos[1] = b.max[1]; p.onGround = true; } else p.pos[1] = b.min[1] - h;
         p.vel[1] = 0;
@@ -480,7 +482,7 @@ function stepBullets(world, dt) {
         if (h && h.t < tP) { tP = h.t; hitP = p; }
       }
       let hitW = raycastLevel(b.pos, dir, remaining);
-      const hitPr = rayProps(world, b.pos, dir, remaining, rad);
+      const hitPr = rayProps(world, b.pos, dir, remaining);
       if (hitPr && (!hitW || hitPr.t < hitW.t)) hitW = hitPr;
       if (hitP && (!hitW || tP <= hitW.t)) {
         const at = add(b.pos, mul(dir, tP));
@@ -499,7 +501,7 @@ function stepBullets(world, dt) {
         alive = false;
       } else if (hitW) {
         const at = add(b.pos, mul(dir, hitW.t));
-        if (hitW.prop) bulletHitProp(world, hitW, bulletDamage(b), dir);
+        if (hitW.item || hitW.part) bulletHitProp(world, hitW, bulletDamage(b), dir);
         if (b.explodeRadius) explode(world, b, at);
         if (hitW.part === 'pin') {
           world.events.push({ type: 'impact', pos: at, n: [0, 1, 0], kind: b.kind });

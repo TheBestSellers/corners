@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { LEVEL, LEVELS, LEVEL_INDEX } from './level.js';
 import { lookDir, rightOf, raycastLevel, bulletScale } from './sim.js';
-import { ballPos, columnSegments } from './props.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -100,80 +99,98 @@ export class Renderer {
   clearProps() {
     for (const m of (this.propMeshes || new Map()).values()) this.scene.remove(m.root);
     this.propMeshes = new Map();
-    this.propRound = null;
+    this.propsRef = null;
   }
 
-  makeProp(p) {
+  makeProp(it) {
     const root = new THREE.Group();
     this.scene.add(root);
-    if (p.type === 'column') {
-      const stone = tileMaterial('#f1ecff', p.w, p.h, false, true);
-      const trim = new THREE.MeshLambertMaterial({ color: '#b9a8e8' });
+    if (it.type === 'column' || it.type === 'crate') {
       const body = new THREE.Group();
-      body.add(box(p.w * 0.85, p.h - 0.4, p.w * 0.85, stone, 0, 0, 0));
-      body.add(box(p.w, 0.2, p.w, trim, 0, -p.h / 2 + 0.1, 0));
-      body.add(box(p.w, 0.2, p.w, trim, 0, p.h / 2 - 0.1, 0));
-      for (const y of [-p.h / 4, 0, p.h / 4]) body.add(box(p.w * 0.9, 0.08, p.w * 0.9, trim, 0, y, 0));
+      if (it.type === 'column') {
+        const [w, h] = it.size;
+        const stone = tileMaterial('#f1ecff', w, h, false, true);
+        const trim = new THREE.MeshLambertMaterial({ color: '#b9a8e8' });
+        body.add(box(w * 0.85, h - 0.4, w * 0.85, stone));
+        body.add(box(w, 0.2, w, trim, 0, -h / 2 + 0.1, 0));
+        body.add(box(w, 0.2, w, trim, 0, h / 2 - 0.1, 0));
+        for (const y of [-h / 4, 0, h / 4]) body.add(box(w * 0.9, 0.08, w * 0.9, trim, 0, y, 0));
+      } else {
+        body.add(box(...it.size, tileMaterial('#ffb347', 1, 1, true)));
+      }
       body.traverse((o) => (o.receiveShadow = true));
       root.add(body);
-      return { root, body };
+      return { root, sync: () => copyBody(body, it.body) };
     }
+    if (it.type === 'wall') {
+      const mats = [0, 1, 2].map((lvl) => new THREE.MeshLambertMaterial({ map: crackTexture(it.color, lvl) }));
+      const pieces = it.pieces.map((pc) => {
+        const m = box(...it.ps, mats[0]);
+        m.receiveShadow = true;
+        root.add(m);
+        return m;
+      });
+      return {
+        root,
+        sync: () => {
+          const lvl = it.hp > 35 ? 0 : it.hp > 15 ? 1 : 2;
+          it.pieces.forEach((pc, i) => {
+            const m = pieces[i];
+            m.visible = !!pc.body.world;
+            m.material = it.intact ? mats[lvl] : mats[2];
+            copyBody(m, pc.body);
+          });
+        },
+      };
+    }
+    // wrecking ball
     const metal = new THREE.MeshLambertMaterial({ color: '#4a4a66' });
-    const ballM = new THREE.Mesh(new THREE.SphereGeometry(p.r, 18, 14), new THREE.MeshLambertMaterial({ color: '#3a3a52' }));
+    const ballM = new THREE.Mesh(new THREE.SphereGeometry(it.r, 18, 14), new THREE.MeshLambertMaterial({ color: '#3a3a52' }));
     ballM.castShadow = true;
-    // a few stripes so you can see it spin
-    const band = new THREE.Mesh(new THREE.TorusGeometry(p.r * 1.0, 0.07, 6, 24), new THREE.MeshLambertMaterial({ color: '#ffd447' }));
-    ballM.add(band);
+    ballM.add(new THREE.Mesh(new THREE.TorusGeometry(it.r, 0.07, 6, 24), new THREE.MeshLambertMaterial({ color: '#ffd447' })));
     root.add(ballM);
     const links = [];
-    const n = Math.max(6, Math.round(p.len / 0.5));
+    const n = Math.max(6, Math.round(it.len / 0.5));
     for (let i = 0; i < n; i++) {
       const l = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.06), metal);
       l.castShadow = true;
       root.add(l);
       links.push(l);
     }
-    const pinMat = new THREE.MeshLambertMaterial({ map: stripeTexture() });
-    const pin = box(0.6, 0.6, 0.6, pinMat);
-    root.add(pin);
+    const pin = box(0.6, 0.6, 0.6, new THREE.MeshLambertMaterial({ map: stripeTexture() }));
     const ropeMat = new THREE.MeshLambertMaterial({ color: '#c8a26b' });
     const ropeA = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1, 5), ropeMat);
     const ropeB = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1, 5), ropeMat);
-    root.add(ropeA, ropeB);
-    return { root, ball: ballM, links, pin, ropeA, ropeB };
+    root.add(pin, ropeA, ropeB);
+    return {
+      root,
+      sync: () => {
+        const p = it.body.position;
+        const c = [p.x, p.y, p.z];
+        copyBody(ballM, it.body);
+        const d = new THREE.Vector3(c[0] - it.anchor[0], c[1] - it.anchor[1], c[2] - it.anchor[2]).normalize();
+        links.forEach((l, i) => {
+          const t = (i + 0.5) / n;
+          l.position.set(it.anchor[0] + (c[0] - it.anchor[0]) * t, it.anchor[1] + (c[1] - it.anchor[1]) * t, it.anchor[2] + (c[2] - it.anchor[2]) * t);
+          l.quaternion.setFromUnitVectors(UP, d);
+          l.rotateY(i % 2 ? Math.PI / 2 : 0);
+        });
+        pin.visible = ropeA.visible = ropeB.visible = it.held;
+        if (it.held) {
+          pin.position.set(...it.pin);
+          between(ropeA, it.pin, c);
+          between(ropeB, it.pin, [it.pin[0], it.anchor[1] + 0.1, it.pin[2]]);
+        }
+      },
+    };
   }
 
   syncProps(world) {
-    if (this.propRound !== world.round) { this.clearProps(); this.propRound = world.round; }
-    for (const p of world.props) {
-      let m = this.propMeshes.get(p.id);
-      if (!m) { m = this.makeProp(p); this.propMeshes.set(p.id, m); }
-      if (p.type === 'column') {
-        const segs = columnSegments(p);
-        const a = segs[0], b = segs[segs.length - 1];
-        m.body.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-        const axis = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
-        m.body.quaternion.setFromUnitVectors(UP, axis);
-        if (!p.falling && !p.down) m.body.rotateX(p.wob);
-      } else {
-        const c = ballPos(p);
-        m.ball.position.set(...c);
-        m.ball.rotation.set(0, 0, 0);
-        m.ball.lookAt(p.anchor[0], p.anchor[1], p.anchor[2]);
-        const n = m.links.length;
-        m.links.forEach((l, i) => {
-          const t = (i + 0.5) / n;
-          l.position.set(p.anchor[0] + (c[0] - p.anchor[0]) * t, p.anchor[1] + (c[1] - p.anchor[1]) * t, p.anchor[2] + (c[2] - p.anchor[2]) * t);
-          l.quaternion.setFromUnitVectors(UP, new THREE.Vector3(c[0] - p.anchor[0], c[1] - p.anchor[1], c[2] - p.anchor[2]).normalize());
-          l.rotateY(i % 2 ? Math.PI / 2 : 0);
-        });
-        m.pin.visible = m.ropeA.visible = m.ropeB.visible = p.held;
-        if (p.held) {
-          m.pin.position.set(...p.pin);
-          between(m.ropeA, p.pin, c);
-          between(m.ropeB, p.pin, [p.pin[0], p.anchor[1] + 0.1, p.pin[2]]);
-        }
-      }
+    if (this.propsRef !== world.props) { this.clearProps(); this.propsRef = world.props; }
+    for (const it of world.props.items) {
+      let m = this.propMeshes.get(it.id);
+      if (!m) { m = this.makeProp(it); this.propMeshes.set(it.id, m); }
+      m.sync();
     }
   }
 
@@ -297,9 +314,13 @@ export class Renderer {
       this.burst([e.from[0], e.from[1] + 1, e.from[2]], '#4cc9f0', 16, 6, 0.16);
     } else if (e.type === 'blockwave') {
       this.wave(e.pos, e.r);
-    } else if (e.type === 'columnLand') {
-      this.burst(e.pos, '#f1ecff', 18, 7, 0.22);
-      this.burst(e.pos, '#bfb3a0', 10, 4, 0.3);
+    } else if (e.type === 'wallHit') {
+      this.burst(e.pos, '#ffd8a8', 6, 4, 0.12);
+    } else if (e.type === 'wallBreak') {
+      this.burst(e.pos, '#ffd8a8', 24, 9, 0.2);
+      this.burst(e.pos, '#bfb3a0', 14, 6, 0.3);
+    } else if (e.type === 'crush') {
+      this.burst(e.pos, '#ffffff', 10, 6, 0.16);
     } else if (e.type === 'pinHit') {
       this.burst(e.pos, '#ff5d73', 5, 3, 0.1);
     } else if (e.type === 'pinBreak') {
@@ -411,6 +432,44 @@ function between(mesh, a, b) {
   mesh.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
   mesh.scale.set(1, l, 1);
   mesh.quaternion.setFromUnitVectors(UP, d.normalize());
+}
+
+function copyBody(mesh, body) {
+  mesh.position.set(body.position.x, body.position.y, body.position.z);
+  mesh.quaternion.set(body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w);
+}
+
+// Wall texture with cracks: 0 = clean bricks, 1 = cracked, 2 = badly cracked.
+const crackCache = new Map();
+function crackTexture(color, lvl) {
+  const key = color + lvl;
+  if (crackCache.has(key)) return crackCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = color;
+  g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = shade(color, -0.12);
+  g.lineWidth = 2;
+  for (let y = 0; y <= 64; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(64, y); g.stroke(); }
+  for (let y = 0; y < 64; y += 16) for (let x = (y / 16) % 2 ? 16 : 0; x < 64; x += 32) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 16); g.stroke(); }
+  // base hairline cracks are always there so you can tell it's breakable
+  const rnd = mulberry(11 + lvl);
+  const cracks = [3, 7, 14][lvl];
+  g.strokeStyle = '#3b2a2a';
+  for (let i = 0; i < cracks; i++) {
+    g.lineWidth = lvl === 2 ? 2.5 : 1.5;
+    let x = rnd() * 64, y = rnd() * 64;
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let k = 0; k < 4 + lvl * 2; k++) { x += (rnd() - 0.5) * 16; y += (rnd() - 0.3) * 12; g.lineTo(x, y); }
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.NearestFilter;
+  crackCache.set(key, t);
+  return t;
 }
 
 let stripeTex;
