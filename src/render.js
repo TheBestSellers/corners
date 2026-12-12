@@ -249,9 +249,21 @@ export class Renderer {
 
   updateCamera(world, me, view) {
     const cam = this.camera;
-    cam.rotation.y = view.yaw;
-    cam.rotation.x = view.pitch;
+    cam.rotation.set(view.pitch, view.yaw, 0);
     if (!me) return;
+    if (view.fly) {
+      // Remote: chase camera right behind the bullet you're flying
+      const b = view.fly, v = b.vel, sp = Math.hypot(v[0], v[1], v[2]) || 1;
+      const back = 2.2 + 0.25 * bulletScale(b);
+      const want = new THREE.Vector3(b.pos[0] - v[0] / sp * back, b.pos[1] - v[1] / sp * back + 0.6, b.pos[2] - v[2] / sp * back);
+      if (!this.flying) cam.position.copy(want);
+      else cam.position.lerp(want, 0.35);
+      this.flying = true;
+      cam.fov !== 80 && ((cam.fov = 80), cam.updateProjectionMatrix());
+      cam.lookAt(b.pos[0] + v[0] / sp * 4, b.pos[1] + v[1] / sp * 4, b.pos[2] + v[2] / sp * 4);
+      return;
+    }
+    this.flying = false;
     const s = me.stats.scale;
     const dir = lookDir(view.yaw, view.pitch);
     if (this.firstPerson) {
@@ -487,7 +499,7 @@ export function stripeTexture() {
   stripeTex.magFilter = THREE.NearestFilter;
   return stripeTex;
 }
-const BULLET_GEO = new THREE.SphereGeometry(0.12, 10, 8);
+const BULLET_GEO = new THREE.SphereGeometry(0.18, 12, 10);
 const KIND_COLOR = { plain: '#fff7c2', grow: '#ffd447', bouncy: '#3ec5ff', explosive: '#ff7a2f', parasite: '#8be04e' };
 const BULLET_MATS = Object.fromEntries(Object.entries(KIND_COLOR).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: c })]));
 

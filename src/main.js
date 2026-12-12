@@ -58,17 +58,24 @@ addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; });
 addEventListener('blur', () => { keys.clear(); mouseDown = false; });
 const steerAcc = [0, 0];
+// Remote: while fire is held and one of your bullets is in the air, you're flying it.
+function flyingBullet(me) {
+  if (!mouseDown || !locked || !me || me.dead || !me.stats.remote) return null;
+  let best = null;
+  for (const b of world.bullets) if (b.owner === ME && b.remote && (!best || b.id > best.id)) best = b;
+  return best;
+}
 addEventListener('mousemove', (e) => {
   if (!locked) return;
   const me = world.players.get(ME);
-  if (mouseDown && me.stats.remote && !me.dead) {
-    // flying your bullets: the mouse steers them and the camera holds still
-    steerAcc[0] -= e.movementX * SENS * 1.4;
-    steerAcc[1] -= e.movementY * SENS * 1.4;
+  if (flyingBullet(me)) {
+    // flying your bullets: the mouse steers them and the camera chases the newest one
+    steerAcc[0] -= e.movementX * SENS * 2.2;
+    steerAcc[1] -= e.movementY * SENS * 2.2;
     return;
   }
   view.yaw -= e.movementX * SENS;
-  view.pitch = Math.max(-1.4, Math.min(1.4, view.pitch - e.movementY * SENS));
+  view.pitch = Math.max(-1.4, Math.min(1.565, view.pitch - e.movementY * SENS));
 });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
@@ -194,6 +201,7 @@ function frame(now) {
   }
   if (me.awaitingUpgrade && world.phase === 'picking' && $('death').classList.contains('hide')) showPick();
   R.update(world, ME, view, dt);
+  view.fly = flyingBullet(me);
   R.updateCamera(world, me, view);
   R.render();
   drawHud(me, dummy, dt);

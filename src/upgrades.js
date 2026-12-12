@@ -121,7 +121,7 @@ export const OFFER_SIZE = 5;
 
 export const BASE = {
   maxHp: 100, bulletDmg: 55, fireInterval: 0.3, mag: 3, reload: 2,
-  bulletSpeed: 32, bulletGravity: 20, bulletSize: 1, bounces: 0, pellets: 1, spread: 0,
+  bulletSpeed: 32, bulletGravity: 40, bulletSize: 1, bounces: 0, pellets: 1, spread: 0,
   blockCooldown: 4, blockTime: 0.35, lifeSteal: 0, scale: 1, move: 7.5,
 };
 

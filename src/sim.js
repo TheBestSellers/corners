@@ -12,7 +12,7 @@ const GRAV = -28;
 const JUMP = 11;
 const HALF_W = 0.45;
 export const HEIGHT = 1.6;
-const BULLET_R = 0.12;
+const BULLET_R = 0.16;
 
 // ---------- small vector helpers ----------
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -247,7 +247,7 @@ export function step(world, cmds, dt = TICK) {
 function stepPlayer(world, p, cmd, dt) {
   const st = p.stats;
   if (cmd.yaw !== undefined) p.yaw = cmd.yaw;
-  if (cmd.pitch !== undefined) p.pitch = Math.max(-1.45, Math.min(1.45, cmd.pitch));
+  if (cmd.pitch !== undefined) p.pitch = Math.max(-1.45, Math.min(1.565, cmd.pitch));
 
   // movement
   const f = forwardOf(p.yaw), r = rightOf(p.yaw);
@@ -437,7 +437,7 @@ function explode(world, b, at) {
   world.events.push({ type: 'explosion', pos: at, r: b.explodeRadius, owner: b.owner });
   explodeProps(world, at, b.explodeRadius, bulletDamage(b));
   for (const t of world.players.values()) {
-    if (t.dead || t.id === b.owner || t.blockT > 0) continue;
+    if (t.dead || t.blockT > 0) continue; // your own blast hurts you too
     const c = playerCenter(t);
     const d = len(sub(c, at));
     if (d > b.explodeRadius + 0.5 * t.stats.scale) continue;
@@ -457,14 +457,17 @@ function deflect(world, b, blocker, at) {
   if (src && !src.dead) dir = ballisticDir(from, playerCenter(src), speed, b.gravity);
   else dir = norm(mul(b.vel, -1));
   b.owner = blocker.id;
+  b.clear = false;
   b.pos = from;
   b.vel = mul(dir, speed);
   world.events.push({ type: 'deflect', id: blocker.id, pos: at });
 }
 
-const ARM_TIME = 0.25;
-// Homing bullets can come back and hit whoever fired them.
-const canHitOwner = (b) => (b.homing && b.age > ARM_TIME) || (b.seek && b.bounced > 0);
+// Every shot can hit the player who fired it (homing, bounces, or just falling back down),
+// once it has left the shooter's own body, so it can't pop them at the muzzle.
+const canHitOwner = (b) => b.clear;
+// Homing only sees what's in a cone in front of the bullet.
+const HOMING_CONE = Math.cos(50 * Math.PI / 180);
 
 export const bulletScale = (b) => b.size * Math.min(16, 1 + b.growSize * b.age);
 const bulletRadius = (b) => BULLET_R * bulletScale(b);
@@ -476,17 +479,24 @@ function stepBullets(world, dt) {
     b.life -= dt;
     b.age += dt;
     b.vel[1] -= b.gravity * dt;
-    // Homing / Target Bounce: steer toward the closest player the bullet can see, shooter included.
-    // (A short arming time stops a fresh bullet from turning straight back into the gun.)
-    const turn = (b.homing && b.age > ARM_TIME ? b.homing : 0) + (b.seek && b.bounced > 0 ? b.seek : 0);
+    if (!b.clear) {
+      const o = world.players.get(b.owner);
+      const bx = o && playerBox(o, bulletRadius(b) + 0.05);
+      if (!bx || b.pos.some((v, i) => v < bx.min[i] || v > bx.max[i])) b.clear = true;
+    }
+    // Homing / Target Bounce: steer toward the closest player inside the bullet's forward vision cone
+    // that it has a clear line to. The shooter counts too, once the shot turns or falls back toward them.
+    const turn = (b.homing || 0) + (b.seek && b.bounced > 0 ? b.seek : 0);
     if (turn) {
       let best = null, bd = 40;
+      const fwd = norm(b.vel);
       for (const p of world.players.values()) {
         if (p.dead || (p.id === b.owner && !canHitOwner(b))) continue;
         const to = sub(playerCenter(p), b.pos);
         const d = len(to);
         if (d >= bd) continue;
         const dir = norm(to);
+        if (dot(fwd, dir) < HOMING_CONE) continue; // outside its cone of vision
         if (raycastLevel(b.pos, dir, d) || rayProps(world, b.pos, dir, d)) continue; // can't see them
         bd = d;
         best = p;
